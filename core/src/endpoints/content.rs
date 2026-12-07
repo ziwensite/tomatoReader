@@ -9,21 +9,7 @@ use crate::endpoints::full::get_chapters;
 use crate::endpoints::{Ctx, Params, Server};
 use crate::error::{ApiError, ApiResult};
 
-const CONTENT_FULL_URL: &str = "https://reading.snssdk.com/reading/reader/full/v/";
-const CONTENT_BATCH_URL: &str =
-    "https://api5-normal-sinfonlineb.fqnovel.com/reading/reader/batch_full/v";
-
-fn build_content_url(item_id: &str, api_type: &str) -> String {
-    if api_type == "full" {
-        format!(
-            "{CONTENT_FULL_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&item_id={item_id}&os_version=0&version_code=66.9"
-        )
-    } else {
-        format!(
-            "{CONTENT_BATCH_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&os_version=0&version_code=66.9&book_id=0&item_ids={item_id}&novel_text_type=1&req_type=1"
-        )
-    }
-}
+use crate::endpoints::util::build_content_url;
 
 async fn handle_single(
     ctx: &Ctx,
@@ -146,6 +132,7 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str) -> ApiResult<Value> {
     };
 
     let mut out: Map<String, Value> = Map::new();
+    let mut failed_ids: Vec<String> = Vec::new();
     for (id, item) in data_map {
         match item {
             Value::Object(mut m) => {
@@ -155,11 +142,14 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str) -> ApiResult<Value> {
                     .unwrap_or("")
                     .to_string();
                 if !enc.is_empty() {
-                    if let Ok(plain) = crate::crypto::decrypt_upstream(&enc, &dev.secret_key) {
-                        m.insert(
-                            "content".to_string(),
-                            Value::from(String::from_utf8_lossy(&plain).into_owned()),
-                        );
+                    match crate::crypto::decrypt_upstream(&enc, &dev.secret_key) {
+                        Ok(plain) => {
+                            m.insert(
+                                "content".to_string(),
+                                Value::from(String::from_utf8_lossy(&plain).into_owned()),
+                            );
+                        }
+                        Err(_) => failed_ids.push(id.clone()),
                     }
                 }
                 out.insert(id, Value::Object(m));
@@ -171,6 +161,12 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str) -> ApiResult<Value> {
     }
     if let Some(root_obj) = root.as_object_mut() {
         root_obj.insert("data".to_string(), Value::Object(out));
+        if !failed_ids.is_empty() {
+            root_obj.insert(
+                "decrypt_failed_ids".to_string(),
+                Value::Array(failed_ids.into_iter().map(Value::String).collect()),
+            );
+        }
     }
     Ok(root)
 }
@@ -185,12 +181,14 @@ fn handle<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value
         }
         let api_type = crate::endpoints::util::default_val(&params.get_str("api_type"), "full");
 
-        let batch = item_ids.contains(',') || api_type == "batch";
-        if batch {
-            return handle_batch(ctx, &item_ids).await;
-        }
+        // Dispatch by api_type first. A comma-separated list is only a batch
+        // request when the caller did not explicitly ask for `novel` or `full`;
+        // otherwise DH decryption is bypassed and the response shape changes.
         if api_type == "novel" {
             return fetch_novel_reader_content(ctx, &item_ids).await;
+        }
+        if api_type == "batch" {
+            return handle_batch(ctx, &item_ids).await;
         }
         handle_single(ctx, &item_ids, &api_type, &params.get_str("book_id")).await
     })

@@ -10,7 +10,7 @@ use crate::upstream::{ClientError, PinnedDevice, UpstreamClient, UpstreamRequest
 
 pub const HOST_FQNOVEL: &str = "https://api5-normal-sinfonlineb.fqnovel.com";
 pub const HOST_FQNOVELA: &str = "https://api5-normal-sinfonlinea.fqnovel.com";
-pub const HOST_FQNOVELB: &str = "https://api5-normal-sinfonlineb.fqnovel.com";
+pub const HOST_FQNOVELB: &str = HOST_FQNOVEL;
 pub const HOST_NOVEL_SNSSDK: &str = "https://novel.snssdk.com";
 pub const HOST_READING_SNSSDK: &str = "https://reading.snssdk.com";
 pub const HOST_FANQIENOVEL: &str = "https://fanqienovel.com";

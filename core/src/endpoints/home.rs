@@ -1,6 +1,4 @@
 //! `homepage_recommend` and `series_feed` endpoints.
-//! The private `reading724Params` builder below duplicates logic that the
-//! Rust `content_util` module does not expose.
 
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -8,47 +6,13 @@ use serde_json::Value;
 use crate::endpoints::base::HOST_FQNOVEL;
 use crate::endpoints::base::{dragon_read_headers, Upstream, UpstreamMode, UpstreamRequestSpec};
 use crate::endpoints::session::{record_device_session, session_id_from_response};
-use crate::endpoints::util::{default_val, raw_json};
+use crate::endpoints::util::{default_val, raw_json, reading_724_params};
 use crate::endpoints::{Ctx, Params, Server, INTERNAL_DEVICE_PIN_KEY};
 use crate::error::{ApiError, ApiResult};
 
 const HOMEPAGE_RECOMMEND_PATH: &str = "/reading/bookapi/bookmall/tab/v";
 const SERIES_FEED_PATH: &str = "/reading/bookapi/bookmall/cell/change/v";
 const SERIES_RELATED_PATH: &str = "/reading/bookapi/plan/v";
-
-/// Go's `reading724Params` (content_util.go).
-fn reading724_params() -> Params {
-    let mut p = Params::new();
-    p.set("iid", "{install_id}");
-    p.set("device_id", "{device_id}");
-    p.set("ac", "wifi");
-    p.set("channel", "xiaomi_1967_64");
-    p.set("aid", "1967");
-    p.set("app_name", "novelapp");
-    p.set("version_code", "72432");
-    p.set("version_name", "7.2.4.32");
-    p.set("device_platform", "android");
-    p.set("os", "android");
-    p.set("ssmix", "a");
-    p.set("device_type", "25053RT47C");
-    p.set("device_brand", "Redmi");
-    p.set("language", "zh");
-    p.set("os_api", "36");
-    p.set("os_version", "16");
-    p.set("manifest_version_code", "72432");
-    p.set("resolution", "1280*2620");
-    p.set("dpi", "520");
-    p.set("update_version_code", "72432");
-    p.set("host_abi", "arm64-v8a");
-    p.set("dragon_device_type", "phone");
-    p.set("pv_player", "72432");
-    p.set("compliance_status", "0");
-    p.set("need_personal_recommend", "1");
-    p.set("player_so_load", "1");
-    p.set("is_android_pad_screen", "0");
-    p.set("rom_version", "miui_V816_OS3.0.9.0.WOLCNXM");
-    p
-}
 
 fn homepage_recommend<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value>> {
     Box::pin(async move {
@@ -57,7 +21,7 @@ fn homepage_recommend<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, Api
         let offset = default_val(&params.get_str("offset"), "0");
         let session_id = params.get_str("session_id");
 
-        let mut p = reading724_params();
+        let mut p = Params::from_pairs(reading_724_params());
         p.set("last_search_query_from_rec", "false");
         p.set("ClickedContent", "");
         p.set("client_template", client_template);
@@ -158,7 +122,7 @@ fn series_feed<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<
         let offset = default_val(&params.get_str("offset"), "0");
         let session_id = params.get_str("session_id");
 
-        let mut p = reading724_params();
+        let mut p = Params::from_pairs(reading_724_params());
         p.set("cell_id", cell_id);
         p.set("last_search_query_from_rec", "false");
         p.set("ClickedContent", "");
@@ -288,7 +252,7 @@ fn channel_tabs<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
     Box::pin(async move {
         let tab_type = default_val(&params.get_str("tab_type"), "16");
         let last_tab_type = default_val(&params.get_str("last_tab_type"), "-1");
-        let mut p = reading724_params();
+        let mut p = Params::from_pairs(reading_724_params());
         p.set("tab_type", tab_type);
         p.set("last_tab_type", last_tab_type);
         p.set("client_template", "0");
@@ -338,7 +302,7 @@ fn series_related<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResu
         if series_id.is_empty() || !series_id.bytes().all(|b| b.is_ascii_digit()) {
             return Err(ApiError::BadRequest("缺少有效的series_id参数".to_string()));
         }
-        let mut p = reading724_params();
+        let mut p = Params::from_pairs(reading_724_params());
         p.set("scene", "10");
         p.set("from", "series_short_play_info");
         p.set("book_id", series_id.clone());

@@ -30,7 +30,9 @@ const res = await fetch(url, {
   method: 'POST',
   headers: {
     Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/x-msdownload',
+    'Content-Type': name.toLowerCase().endsWith('.exe')
+      ? 'application/x-msdownload'
+      : 'application/octet-stream',
     'Content-Length': String(body.length),
   },
   body,

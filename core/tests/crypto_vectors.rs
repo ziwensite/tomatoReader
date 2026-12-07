@@ -319,10 +319,12 @@ fn decrypt_register_key_matches_go_vector() {
     );
     assert_eq!(
         hex::encode(&got),
-        v["decryptkey"]["expect_plain"]
-            .as_str()
-            .map(|s| hex::encode(s.as_bytes()))
-            .unwrap_or_default()
+        hex::encode(
+            v["decryptkey"]["expect_plain"]
+                .as_str()
+                .expect("expect_plain fixture field")
+                .as_bytes(),
+        )
     );
 }
 

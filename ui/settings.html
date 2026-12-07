@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>番茄超市 · 设置</title>
+    <title>番茄阅读器 · 设置</title>
     <link rel="icon" href="./favicon.png" type="image/png">
     <link rel="stylesheet" href="./assets/css/all.min.css">
     <style>
@@ -133,7 +133,7 @@
             <div class="pc-section-head"><h2>快捷键</h2></div>
             <div class="pc-panel">
                 <div class="keys">
-                    <kbd>Ctrl / + K</kbd><span>聚焦搜索框</span>
+                    <kbd>Ctrl + K</kbd><span>聚焦搜索框</span>
                     <kbd>Ctrl + L</kbd><span>打开书架</span>
                     <kbd>Ctrl + ,</kbd><span>打开设置</span>
                     <kbd>Ctrl + D</kbd><span>切换浅色 / 深色</span>
@@ -175,10 +175,10 @@
             const paint = () => {
                 label.textContent = format(Number(input.value));
             };
-            input.value = FQPC.prefs.get(pref);
+            input.value = TomatoReader.prefs.get(pref);
             paint();
             input.addEventListener("input", () => {
-                FQPC.prefs.set(pref, Number(input.value));
+                TomatoReader.prefs.set(pref, Number(input.value));
                 paint();
             });
         }
@@ -189,37 +189,37 @@
         bindRange("speed", "speed", (v) => `${v.toFixed(1)}×`);
 
         const themeSelect = $("themeSelect");
-        themeSelect.value = FQPC.theme();
+        themeSelect.value = TomatoReader.theme();
         themeSelect.addEventListener("change", () => {
-            FQPC.setTheme(themeSelect.value);
-            FQPC.toast(themeSelect.value === "dark" ? "已切换到深色" : "已切换到浅色");
+            TomatoReader.setTheme(themeSelect.value);
+            TomatoReader.toast(themeSelect.value === "dark" ? "已切换到深色" : "已切换到浅色");
         });
 
         const autoplay = $("autoplay");
-        autoplay.checked = Boolean(FQPC.prefs.get("autoplayNext"));
+        autoplay.checked = Boolean(TomatoReader.prefs.get("autoplayNext"));
         autoplay.addEventListener("change", () => {
-            FQPC.prefs.set("autoplayNext", autoplay.checked);
+            TomatoReader.prefs.set("autoplayNext", autoplay.checked);
         });
 
         function paintShelf() {
             $("shelfCount").textContent =
-                `${FQPC.shelf.historyList().length} 条记录 · ${FQPC.shelf.favoritesList().length} 个收藏`;
+                `${TomatoReader.shelf.historyList().length} 条记录 · ${TomatoReader.shelf.favoritesList().length} 个收藏`;
         }
 
         $("clearShelf").addEventListener("click", () => {
-            const history = FQPC.shelf.historyList().length;
-            const favorites = FQPC.shelf.favoritesList().length;
+            const history = TomatoReader.shelf.historyList().length;
+            const favorites = TomatoReader.shelf.favoritesList().length;
             if (!history && !favorites) {
-                FQPC.toast("书架已经是空的");
+                TomatoReader.toast("书架已经是空的");
                 return;
             }
             if (!window.confirm(`确定清空 ${history} 条阅读记录和 ${favorites} 个收藏？`)) return;
-            FQPC.shelf.clear();
+            TomatoReader.shelf.clear();
             paintShelf();
-            FQPC.toast("已清空书架");
+            TomatoReader.toast("已清空书架");
         });
 
-        $("versionValue").textContent = `v${FQPC.version}`;
+        $("versionValue").textContent = `v${TomatoReader.version}`;
         $("homeValue").textContent = "见启动日志中的「runtime dir」";
         paintShelf();
     </script>

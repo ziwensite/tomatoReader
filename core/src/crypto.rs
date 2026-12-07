@@ -166,9 +166,12 @@ pub fn gunzip_capped(data: &[u8], limit: usize) -> Result<Vec<u8>, GunzipError> 
     use std::io::Read;
     let mut decoder = flate2::read::GzDecoder::new(data);
     let mut out = Vec::new();
+    // `limit as u64 + 1` would overflow (or wrap to 0) at usize::MAX on a
+    // 64-bit build. Saturate at u64::MAX; the size check below still applies.
+    let cap = (limit as u64).saturating_add(1);
     decoder
         .by_ref()
-        .take(limit as u64 + 1)
+        .take(cap)
         .read_to_end(&mut out)
         .map_err(|e| GunzipError::Corrupt(e.to_string()))?;
     if out.len() > limit {

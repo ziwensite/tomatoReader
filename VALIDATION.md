@@ -1,4 +1,4 @@
-# 验证报告 — 番茄超市 1.0.0
+# 验证报告 — 番茄阅读器 1.0.0
 
 本轮实际执行的检查与其证据。未执行的项在最后一节单列。
 
@@ -6,16 +6,16 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 产物 | `dist/番茄超市.exe`（单文件） |
+| 产物 | `dist/番茄阅读器.exe`（单文件） |
 | 安装依赖 | 无。仅需系统自带 WebView2 运行时 |
-| 数据目录 | `%LOCALAPPDATA%\fqapp-pc`，可用 `FQPC_HOME` 改写 |
+| 数据目录 | `%LOCALAPPDATA%\tomatoReader`，可用 `TOMATOREADER_HOME` 改写 |
 
 ## 2. 构建与静态检查
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
 | 离线 release 构建 | `tools/build.ps1 -Offline` | 通过（Tauri 全栈命中本地 registry 缓存，不需联网） |
-| Debug 构建 | `cargo build --offline -p fqpc` | 通过 |
+| Debug 构建 | `cargo build --offline -p tomato-reader` | 通过 |
 | rustfmt 覆盖 | `tools/check-format.ps1` | 62 个受跟踪 `.rs` 全部干净 |
 | 前端脚本语法 | `node --check`（pc.js + 6 个页面内联脚本） | 全部通过 |
 
@@ -62,7 +62,7 @@ Windows 上需要 `SeCreateSymbolicLinkPrivilege`（开发者模式）。未开�
 | # | 现象 | 真因 | 修法 |
 | --- | --- | --- | --- |
 | 1 | 发现页没有短剧、漫剧内容 | 频道 tab_type 映射是按字面猜的且全错（8 实际是「看剧」、11 是「经典」、9 才是「漫画」）；同时页面遍历响应里**全部** tab 并合并渲染，书城小说把其它频道淹没；短剧卡片走 `video_data` 而非 `book_data`，只按 `book_name` 匹配会把每张短剧卡丢掉 | 只渲染当前频道；映射换成上游真实编号；`unwrap` 同时识别 `video_data` 并用 `series_id` 作详情 id |
-| 2 | 阅读界面设置按钮被遮挡 | 桌面顶栏 z-index 55 压在页面自己的工具栏（z-index 20）上，设置/目录/主题三个按钮全被盖住 | 沉浸页不再生成桌面顶栏，只留图标侧栏；页面自身工具栏由鼠标移到窗口顶部时派发 `fqpc:chrome-reveal` 唤出，空闲隐藏放宽到 4 秒；新增 S 键直达设置（按钮用 `data-pc-settings` 显式标记） |
+| 2 | 阅读界面设置按钮被遮挡 | 桌面顶栏 z-index 55 压在页面自己的工具栏（z-index 20）上，设置/目录/主题三个按钮全被盖住 | 沉浸页不再生成桌面顶栏，只留图标侧栏；页面自身工具栏由鼠标移到窗口顶部时派发 `tomato-reader:chrome-reveal` 唤出，空闲隐藏放宽到 4 秒；新增 S 键直达设置（按钮用 `data-pc-settings` 显式标记） |
 | 3 | 详情页没有直接阅读按钮 | 详情页只有下载/缓存/收藏 | 新增主按钮，按类型显示「开始阅读/开始收听/开始观看」，有阅读记录时显示「继续…」，无目录时禁用；与章节按钮共用同一 `openChapter` |
 | 4 | 详情页永远停在「正在加载作品信息…」 | 新增的 `paintStart()` 在顶层立即调用却读 `let chapterData`，而该声明在文件更下方 —— 暂时性死区 ReferenceError 杀掉整个脚本，`init()` 从未执行 | 把 `chapterData` 声明提到使用点之前 |
 | 5 | 频道标签渲染成空白圆圈 | 字段从 `title` 改名 `label` 后 `renderTabs` 没跟着改 | 同步改名 |

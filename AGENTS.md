@@ -1,4 +1,4 @@
-# AGENTS.md — 番茄超市 协作指南
+# AGENTS.md — 番茄阅读器 协作指南
 
 本文件是代理在本仓库的执行入口。用户当前的明确要求优先于本文件和本地说明；已经给出的授权
 与限制在任务续接时仍有效。版本与命令以受 Git 跟踪的构建脚本为准。
@@ -8,11 +8,13 @@
 番茄小说聚合客户端的 Windows 桌面版，单文件免安装。**业务核心与 Android 版同源**：同一个
 `fqapi_core`，同一套签名、设备池轮换、CENC 解密与选流链路。本仓库只负责桌面外壳与 PC 端界面。
 
-主分支为 `main`，远端为 `https://github.com/vdnight89/tomato-supermarket.git`。
+主分支为 `main`，远端为 `git@github.com:ziwensite/tomatoReader.git`（HTTPS 形式：`https://github.com/ziwensite/tomatoReader.git`）。
 
 本仓库与移动端（fqapp）**独立管理**：只保留桌面版自身的提交历史，不含移动端代码。
-`core/` 是从移动端项目复制过来的 `fqapi_core`，两边各自演进，不共享 Git 历史——
-移动端改了核心，这里不会自动同步，需要显式搬运并在此验证。
+`core/` 是从移动端项目 [POf-L/Fanqie-novel-Downloader](https://github.com/POf-L/Fanqie-novel-Downloader)
+（内部代号 `fqapp`）复制过来的 `fqapi_core`，两边各自演进，不共享 Git 历史——
+移动端改了核心，这里不会自动同步，需要显式搬运并在此验证。本桌面版的直接上游是
+[vdnight89/tomato-supermarket](https://github.com/vdnight89/tomato-supermarket)。
 
 | 路径 | 职责 |
 | --- | --- |
@@ -44,7 +46,7 @@
 ```powershell
 cargo test --offline -p fqapi_core     # 核心协议回归
 .\tools\check-format.ps1               # rustfmt 覆盖检查
-.\tools\build.ps1 -Offline             # 构建并产出 dist/番茄超市.exe + SHA256SUMS
+.\tools\build.ps1 -Offline             # 构建并产出 dist/番茄阅读器.exe + SHA256SUMS
 ```
 
 | 改动面 | 验证方式 |

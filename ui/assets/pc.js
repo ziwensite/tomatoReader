@@ -1,4 +1,4 @@
-// 番茄超市 - shared desktop shell.
+// 番茄阅读器 - shared desktop shell.
 //
 // Injected into every page. It owns the parts of the product that are the same
 // everywhere - navigation, theme, keyboard control, the local shelf - so each
@@ -20,8 +20,15 @@
     "use strict";
 
     const THEME_KEY = "novelapi_theme_v4"; // shared with the original pages
-    const SHELF_KEY = "fqpc_shelf_v1";
-    const PREFS_KEY = "fqpc_prefs_v1";
+    const SHELF_KEY = "tomato-reader_shelf_v1";
+    const PREFS_KEY = "tomato-reader_prefs_v1";
+    // Data written by the pre-rename build (fqpc_*). Read it as a fallback so
+    // existing bookshelves/preferences survive the rename; the next write
+    // persists under the new key.
+    const LEGACY_KEYS = {
+        [SHELF_KEY]: "fqpc_shelf_v1",
+        [PREFS_KEY]: "fqpc_prefs_v1",
+    };
     const VERSION = "1.0.0";
 
     const PAGES = {
@@ -58,7 +65,18 @@
 
     function readRaw(key) {
         try {
-            return window.localStorage.getItem(key);
+            const value = window.localStorage.getItem(key);
+            if (value !== null) return value;
+            // Fall back to the pre-rename key and migrate on the fly.
+            const legacy = LEGACY_KEYS[key];
+            if (legacy) {
+                const old = window.localStorage.getItem(legacy);
+                if (old !== null) {
+                    window.localStorage.setItem(key, old);
+                    return old;
+                }
+            }
+            return null;
         } catch (_) {
             return memory.has(key) ? memory.get(key) : null;
         }
@@ -142,10 +160,14 @@
             const store = this.all();
             const key = this.key(entry);
             const prev = store.history[key];
-            if (!prev) return;
-            if (entry.title) prev.title = entry.title;
-            if (entry.author) prev.author = entry.author;
-            if (entry.cover) prev.cover = entry.cover;
+            const fav = store.favorites[key];
+            if (!prev && !fav) return;
+            for (const target of [prev, fav]) {
+                if (!target) continue;
+                if (entry.title) target.title = entry.title;
+                if (entry.author) target.author = entry.author;
+                if (entry.cover) target.cover = entry.cover;
+            }
             writeJSON(SHELF_KEY, store);
         },
 
@@ -193,8 +215,18 @@
         set(name, value) {
             this.data[name] = value;
             writeJSON(PREFS_KEY, this.data);
+            // Mirror into the legacy per-player keys so the audio and video
+            // pages (which read their own storage keys) honour the global
+            // settings page without needing a page rewrite.
+            if (name === "speed") {
+                writeRaw("novelapi_audio_speed_v3", String(value));
+                writeRaw("novelapi_video_speed_v3", String(value));
+            }
+            if (name === "autoplayNext") {
+                writeRaw("novelapi_audio_autonext_v3", String(value));
+            }
             applyPrefs();
-            document.dispatchEvent(new CustomEvent("fqpc:prefs", { detail: { name, value } }));
+            document.dispatchEvent(new CustomEvent("tomato-reader:prefs", { detail: { name, value } }));
         },
     };
 
@@ -214,7 +246,12 @@
 
     function applyPrefs() {
         const scale = Number(prefs.get("fontScale")) || 1;
-        document.documentElement.style.setProperty("--pc-font-scale", String(scale));
+        const lineHeight = Number(prefs.get("lineHeight")) || 1.9;
+        // Write the same variables the reader pages consume. Page-level sliders
+        // may override these afterwards; the important part is that a single
+        // source of truth exists (no body-level shadowing in pc.css).
+        document.documentElement.style.setProperty("--reader-font-size", `${Math.round(20 * scale)}px`);
+        document.documentElement.style.setProperty("--reader-line-height", String(lineHeight));
     }
 
     // -------------------------------------------------------------- routes --
@@ -263,7 +300,7 @@
 
     function pageInfo() {
         const path = window.location.pathname;
-        return PAGES[path] || { key: "other", chrome: "app", title: "番茄超市" };
+        return PAGES[path] || { key: "other", chrome: "app", title: "番茄阅读器" };
     }
 
     function el(tag, className, html) {
@@ -293,7 +330,7 @@
 
         const brand = el("div");
         brand.id = "pc-brand";
-        brand.innerHTML = `<img src="/assets/favicon.png" alt=""><span id="pc-brand-text">番茄超市</span>`;
+        brand.innerHTML = `<img src="/assets/favicon.png" alt=""><span id="pc-brand-text">番茄阅读器</span>`;
 
         const foot = el("div");
         foot.id = "pc-side-foot";
@@ -382,7 +419,7 @@
         // z-index 55 over their z-index 20) hid the very controls - reader
         // settings, chapter list, theme - that the bar exists to offer. So on
         // those pages the rail is the only chrome this module adds, and the
-        // page's own bar is revealed through the `fqpc:chrome-reveal` event.
+        // page's own bar is revealed through the `tomato-reader:chrome-reveal` event.
         if (!immersive) document.body.prepend(buildTopbar(info));
 
         if (immersive) wireImmersive();
@@ -400,7 +437,7 @@
             document.body.dataset.pcRail = "on";
             window.clearTimeout(timer);
             timer = window.setTimeout(hide, 2600);
-            document.dispatchEvent(new CustomEvent("fqpc:chrome-reveal"));
+            document.dispatchEvent(new CustomEvent("tomato-reader:chrome-reveal"));
         };
         document.addEventListener("mousemove", (event) => {
             if (event.clientY < 90) reveal();
@@ -534,12 +571,24 @@
         }
     }
 
-    window.FQPC = Object.freeze({
+    window.TomatoReader = Object.freeze({
         version: VERSION,
         shelf,
         prefs,
         route,
         toast,
+        /// Fetches a JSON API response, throwing on HTTP or business-code errors.
+        async fetchJSON(url, options) {
+            const response = await fetch(url, { cache: "no-store", ...(options || {}) });
+            const text = await response.text();
+            let payload;
+            try { payload = JSON.parse(text); }
+            catch { throw new Error("服务端返回了无法解析的数据"); }
+            if (!response.ok || (payload.code !== undefined && payload.code !== 200 && payload.code !== 0)) {
+                throw new Error(payload.message || "请求失败");
+            }
+            return payload;
+        },
         track: (entry) => shelf.touch(entry),
         enrich: (entry) => shelf.enrich(entry),
         theme: currentTheme,

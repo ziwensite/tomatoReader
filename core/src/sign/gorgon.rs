@@ -48,6 +48,9 @@ pub fn generate_x_gorgon(param: &str) -> String {
 
         let idx2 = (k & 255) as usize;
         let table_val2 = table[idx2];
+        // Keep the byte-for-byte upstream behaviour, including the no-op
+        // self-assignment below and the dead (x|x)+(x&x) arithmetic: x-gorgon
+        // is a legacy scheme whose emitted bytes must not drift.
         table[idx] = table_val2;
         table[idx2] = table_val2;
 

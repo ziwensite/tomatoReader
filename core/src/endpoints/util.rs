@@ -36,6 +36,23 @@ pub fn encode_query(items: &[(String, String)]) -> String {
     restore_placeholders(&joined)
 }
 
+pub const CONTENT_FULL_URL: &str = "https://reading.snssdk.com/reading/reader/full/v/";
+pub const CONTENT_BATCH_URL: &str =
+    "https://api5-normal-sinfonlineb.fqnovel.com/reading/reader/batch_full/v";
+
+/// Shared content URL builder used by both the `content` and `manga` endpoints.
+pub fn build_content_url(item_id: &str, api_type: &str) -> String {
+    if api_type == "full" {
+        format!(
+            "{CONTENT_FULL_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&item_id={item_id}&os_version=0&version_code=66.9"
+        )
+    } else {
+        format!(
+            "{CONTENT_BATCH_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&os_version=0&version_code=66.9&book_id=0&item_ids={item_id}&novel_text_type=1&req_type=1"
+        )
+    }
+}
+
 /// Go's `buildUpstreamURL`.
 pub fn build_upstream_url(host: &str, path: &str, params: &[(String, String)]) -> String {
     let base = format!(
@@ -144,4 +161,50 @@ pub fn dechunk(data: &[u8]) -> Vec<u8> {
 
 pub fn user_agent_headers(agent: &str) -> Vec<(String, String)> {
     vec![("User-Agent".to_string(), agent.to_string())]
+}
+
+/// The shared `reading724Params` query bag from `content_util.go`, used by
+/// every reading-family endpoint. Callers may override individual values with
+/// [set_param].
+pub fn reading_724_params() -> Vec<(String, String)> {
+    [
+        ("iid", "{install_id}"),
+        ("device_id", "{device_id}"),
+        ("ac", "wifi"),
+        ("channel", "xiaomi_1967_64"),
+        ("aid", "1967"),
+        ("app_name", "novelapp"),
+        ("version_code", "72432"),
+        ("version_name", "7.2.4.32"),
+        ("device_platform", "android"),
+        ("os", "android"),
+        ("ssmix", "a"),
+        ("device_type", "25053RT47C"),
+        ("device_brand", "Redmi"),
+        ("language", "zh"),
+        ("os_api", "36"),
+        ("os_version", "16"),
+        ("manifest_version_code", "72432"),
+        ("resolution", "1280*2620"),
+        ("dpi", "520"),
+        ("update_version_code", "72432"),
+        ("host_abi", "arm64-v8a"),
+        ("dragon_device_type", "phone"),
+        ("pv_player", "72432"),
+        ("compliance_status", "0"),
+        ("need_personal_recommend", "1"),
+        ("player_so_load", "1"),
+        ("is_android_pad_screen", "0"),
+        ("rom_version", "miui_V816_OS3.0.9.0.WOLCNXM"),
+    ]
+    .iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
+}
+
+/// Go's `url.Values.Set`: replace every existing value for the key.
+pub fn set_param(params: &mut Vec<(String, String)>, key: &str, value: impl Into<String>) {
+    let value = value.into();
+    params.retain(|(k, _)| k != key);
+    params.push((key.to_string(), value));
 }

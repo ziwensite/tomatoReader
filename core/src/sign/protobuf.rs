@@ -59,8 +59,6 @@ impl ProtoBuf {
             let key = ((f.idx as u64) << 3) | ((f.typ & 7) as u64);
             write_varint(&mut out, key);
             match f.typ {
-                5 => out.extend_from_slice(&(f.v_uint as u32).to_le_bytes()),
-                1 => out.extend_from_slice(&f.v_uint.to_le_bytes()),
                 0 => write_varint(&mut out, f.v_uint),
                 2 => {
                     let blob = &self.blobs[f.v_bytes];

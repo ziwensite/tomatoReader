@@ -434,16 +434,6 @@ impl DevicePool {
         self.commit.is_retired()
     }
 
-    /// Reports pool counts for the device_pool admin view and /health.
-    pub async fn status(&self) -> serde_json::Value {
-        let count = self.state.lock().await.devices.len();
-        serde_json::json!({
-            "android_count": count,
-            "min_pool_size": MIN_POOL_SIZE,
-            "max_pool_size": MAX_POOL_SIZE,
-        })
-    }
-
     pub async fn count(&self) -> usize {
         self.state.lock().await.devices.len()
     }

@@ -67,7 +67,7 @@ fn an_enabled_route_fails_loudly_with_the_script_name() {
         "the error must name the route and the script: {error}"
     );
     assert!(
-        error.contains("JavaScript") || error.contains("JS"),
+        error.contains("JavaScript runtime"),
         "the error must explain that no JS engine is linked: {error}"
     );
 }

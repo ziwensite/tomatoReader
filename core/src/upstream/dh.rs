@@ -23,9 +23,17 @@ fn dh_g() -> BigUint {
 /// Stored as big-endian bytes in a `Zeroizing` wrapper so the exponent is
 /// wiped when the handshake state drops (a `BigUint` has no `Zeroize`
 /// impl). Read it back with `BigUint::from_bytes_be(&state.a)`.
-#[derive(Debug, Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct DHState {
     pub a: Zeroizing<Vec<u8>>,
+}
+
+impl std::fmt::Debug for DHState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DHState")
+            .field("a_len", &self.a.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Java `BigInteger.toByteArray`: big-endian, leading 0x00 when the top bit is

@@ -8,53 +8,9 @@ use crate::endpoints::base::{
     dragon_read_headers, dragon_read_json_headers, Upstream, UpstreamMode, UpstreamRequestSpec,
     HOST_FQNOVEL,
 };
-use crate::endpoints::util::{default_val, int_default, raw_json};
+use crate::endpoints::util::{default_val, int_default, raw_json, reading_724_params, set_param};
 use crate::endpoints::{Ctx, Params, Server};
 use crate::error::{ApiError, ApiResult};
-
-/// Go's url.Values.Set.
-fn set_param(params: &mut Vec<(String, String)>, key: &str, value: impl Into<String>) {
-    let value = value.into();
-    params.retain(|(k, _)| k != key);
-    params.push((key.to_string(), value));
-}
-
-/// reading724Params from content_util.go.
-fn reading_724_params() -> Vec<(String, String)> {
-    [
-        ("iid", "{install_id}"),
-        ("device_id", "{device_id}"),
-        ("ac", "wifi"),
-        ("channel", "xiaomi_1967_64"),
-        ("aid", "1967"),
-        ("app_name", "novelapp"),
-        ("version_code", "72432"),
-        ("version_name", "7.2.4.32"),
-        ("device_platform", "android"),
-        ("os", "android"),
-        ("ssmix", "a"),
-        ("device_type", "25053RT47C"),
-        ("device_brand", "Redmi"),
-        ("language", "zh"),
-        ("os_api", "36"),
-        ("os_version", "16"),
-        ("manifest_version_code", "72432"),
-        ("resolution", "1280*2620"),
-        ("dpi", "520"),
-        ("update_version_code", "72432"),
-        ("host_abi", "arm64-v8a"),
-        ("dragon_device_type", "phone"),
-        ("pv_player", "72432"),
-        ("compliance_status", "0"),
-        ("need_personal_recommend", "1"),
-        ("player_so_load", "1"),
-        ("is_android_pad_screen", "0"),
-        ("rom_version", "miui_V816_OS3.0.9.0.WOLCNXM"),
-    ]
-    .iter()
-    .map(|(k, v)| (k.to_string(), v.to_string()))
-    .collect()
-}
 
 /// Audio book detail: GET /api/v1/audio/books/{id}.
 const AUDIO_BOOK_DETAIL_PATH: &str = "/reading/bookapi/audio/detail/";
@@ -226,9 +182,6 @@ fn patch_encrypted_audio_keys(v: &mut Value) {
 const AUDIO_PLAY_HOST: &str = "https://api5-sinfonlineb.novelfm.com";
 const AUDIO_PLAY_PATH: &str = "/novelfm/playerapi/video_model/mget/v1";
 
-/// Bounds how many pooled devices a single audio request may try.
-const AUDIO_PLAY_ATTEMPTS: usize = 4;
-
 fn handle_play<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value>> {
     Box::pin(async move {
         let item_ids = params.get_str("item_ids");
@@ -275,7 +228,11 @@ fn handle_play<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<
         .map_err(|e| ApiError::Internal(format!("marshal audio play body: {e}")))?;
 
         let spec = UpstreamRequestSpec {
-            mode: UpstreamMode::Signed,
+            // DeviceSigned makes the upstream client rotate the pooled device
+            // on a device-class rejection. Signed mode would resend the exact
+            // same request repeatedly, which never recovers from a rejected
+            // device and only wastes latency.
+            mode: UpstreamMode::DeviceSigned,
             host: AUDIO_PLAY_HOST.to_string(),
             path: AUDIO_PLAY_PATH.to_string(),
             params: p,
@@ -284,32 +241,24 @@ fn handle_play<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<
             ..Default::default()
         };
 
-        let mut v = Value::Null;
-        for _ in 0..AUDIO_PLAY_ATTEMPTS {
-            let raw = Upstream::new(ctx.up.clone()).raw(&spec).await?;
-            v = raw_json(&raw)?;
-            if !audio_play_device_rejected(&v) {
-                break;
-            }
-        }
+        let raw = Upstream::new(ctx.up.clone()).raw(&spec).await?;
+        let mut v = raw_json(&raw)?;
         patch_encrypted_audio_keys(&mut v);
+        // Pass the upstream code/message through instead of hard-coding success.
+        // The UI relies on a non-zero code to fall back to local TTS; masking
+        // upstream failures as success hides the real cause from diagnostics.
+        let code = v.get("code").cloned().unwrap_or_else(|| json!(0));
+        let message = v
+            .get("message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("success")
+            .to_string();
         Ok(json!({
-            "code": 0,
-            "message": "success",
+            "code": code,
+            "message": message,
             "video_info": v,
         }))
     })
-}
-
-/// A body-level 401/403/429 means the pooled device was rejected.
-fn audio_play_device_rejected(v: &Value) -> bool {
-    let Some(payload) = v.as_object() else {
-        return false;
-    };
-    let Some(code) = payload.get("code").and_then(|c| c.as_f64()) else {
-        return false;
-    };
-    matches!(code as i64, 401 | 403 | 429)
 }
 
 /// Audio timeline: the speech-text request from audio_timeline.go.
@@ -338,7 +287,9 @@ fn handle_timeline<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiRes
             ("version_code", "150800"),
             ("version_name", "15.8.0"),
             ("manifest_version_code", "15800"),
-            ("update_version_code", "158004"),
+            // Aligned with the wkcontent reference implementation: 158004 was
+            // a stray extra digit that produced a different upstream request.
+            ("update_version_code", "15800"),
             ("ab_group", "94569,102754"),
             ("ab_feature", "94563,102749"),
             ("resolution", "1080*1920"),

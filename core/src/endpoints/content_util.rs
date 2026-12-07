@@ -25,7 +25,6 @@ static CONTENT_STRIP_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
 });
 
 static AMP_X_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"&amp;x").unwrap());
-static CLOSE_P_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"</p>").unwrap());
 
 pub struct FullContentProcessor {
     br: Regex,
@@ -52,35 +51,22 @@ impl FullContentProcessor {
         }
     }
 
-    /// Converts br/p tags to newlines, strips remaining tags, applies the
-    /// shared strip patterns, collapses repeated newlines, and trims.
+    /// Applies the shared strip patterns first (they all match tagged markup),
+    /// then converts br/p tags to newlines, strips remaining tags, collapses
+    /// repeated newlines, and trims. Applying the patterns after `any_tag`
+    /// would be a no-op because the markup they match is already gone.
     pub fn process(&self, content: &str) -> String {
-        let c = self.br.replace_all(content, "\n");
+        let mut c = content.to_string();
+        for re in CONTENT_STRIP_PATTERNS.iter() {
+            c = re.replace_all(&c, "").into_owned();
+        }
+        let c = self.br.replace_all(&c, "\n");
         let c = self.open_p.replace_all(&c, "\n");
         let c = self.close_p.replace_all(&c, "\n");
         let c = self.any_tag.replace_all(&c, "");
         let mut c = c.into_owned();
-        for re in CONTENT_STRIP_PATTERNS.iter() {
-            c = re.replace_all(&c, "").into_owned();
-        }
         c = AMP_X_RE.replace_all(&c, "&x").into_owned();
         c = self.multi_nl.replace_all(&c, "\n").into_owned();
         c.trim().to_string()
     }
-}
-
-/// `processFullContent` as a free function.
-pub fn process_full_content(content: &str) -> String {
-    FullContentProcessor::new().process(content)
-}
-
-/// `processContentPatterns`.
-pub fn process_content_patterns(content: &str) -> String {
-    let mut c = content.to_string();
-    for re in CONTENT_STRIP_PATTERNS.iter() {
-        c = re.replace_all(&c, "").into_owned();
-    }
-    c = AMP_X_RE.replace_all(&c, "&x").into_owned();
-    c = CLOSE_P_RE.replace_all(&c, "\n").into_owned();
-    c.trim().to_string()
 }

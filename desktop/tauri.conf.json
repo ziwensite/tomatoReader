@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "番茄超市",
+  "productName": "番茄阅读器",
   "version": "1.0.0",
-  "identifier": "com.fqapp.pc",
+  "identifier": "com.tomatoreader.pc",
   "build": {
     "frontendDist": "dist"
   },

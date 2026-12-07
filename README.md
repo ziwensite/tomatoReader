@@ -1,7 +1,7 @@
-# 番茄超市
+# 番茄阅读器
 
 <p align="center">
-  <img src="assets/readme/hero.png" alt="番茄超市：WINDOWS 桌面客户端，单个 exe 免安装，11.4 MB，Windows 10 / 11" width="900">
+  <img src="assets/readme/hero.png" alt="番茄阅读器：WINDOWS 桌面客户端，单个 exe 免安装，11.4 MB，Windows 10 / 11" width="900">
 </p>
 
 番茄小说的 **Windows 桌面客户端**。单个 exe，双击即用——**小说 · 听书 · 短剧 · 漫剧 · 漫画**，一个客户端全都要。
@@ -9,6 +9,17 @@
 - **11.4 MB**，零运行时依赖（系统自带 WebView2，不用装任何东西）
 - **不安装、不注册、不写注册表**；删掉数据目录就是完全卸载
 - 业务核心与 Android 版**同源**：同一个 `fqapi_core`，同一条签名 / 设备池 / CENC 解密 / 选流链路，不是另写一套
+
+---
+
+## 项目来源与致谢
+
+本项目站在以下两个开源项目的肩膀上，在此致以诚挚感谢：
+
+- **[vdnight89/tomato-supermarket](https://github.com/vdnight89/tomato-supermarket)** —— 本桌面客户端的直接上游。Tauri v2 外壳、loopback 同源启动、资源内嵌、单文件免安装的架构，以及发现 / 搜索 / 详情 / 书架 / 设置等界面，均在其基础上修改而来。
+- **[POf-L/Fanqie-novel-Downloader](https://github.com/POf-L/Fanqie-novel-Downloader)** —— `core/` 中 `fqapi_core` 业务的来源。签名算法、设备池轮换、CENC 解密、短剧选流、漫画图片解密等协议实现来自这个项目（其内部代号 `fqapp`，Android 应用 ID `com.pofl.fanqienoveldownloader`）。
+
+本项目在两者之上做了独立演进：更名、桌面端排版与自定义字体、本地电子书导入（TXT / MD / HTML / EPUB）、多格式导出（TXT / EPUB / HTML / Markdown）等。两个上游项目按各自的 GPL 许可证开源，本项目沿用其 `LICENSE`。
 
 ---
 
@@ -36,7 +47,7 @@
 </table>
 
 <p align="center">
-  <img src="assets/readme/screens/09-single-file.webp" alt="发布产物：番茄超市.exe 与 SHA256SUMS" width="340">
+  <img src="assets/readme/screens/09-single-file.webp" alt="发布产物：番茄阅读器.exe 与 SHA256SUMS" width="340">
   <br><sub>发布产物：一个 exe + 一份校验和</sub>
 </p>
 
@@ -85,23 +96,23 @@
 
 ### 1. 下载
 
-从 [Releases v1.0.0](https://github.com/vdnight89/tomato-supermarket/releases/tag/v1.0.0) 下载 **`tomato-supermarket-v1.0.0.exe`**（11.4 MB）。
+从 [Releases v1.0.0](https://github.com/ziwensite/tomatoReader/releases/tag/v1.0.0) 下载 **`tomatoReader-v1.0.0.exe`**（11.4 MB）。
 
-> GitHub 的 Release 资产名不接受非 ASCII 字符，所以下载到的文件名是 `tomato-supermarket-v1.0.0.exe`。
-> 双击运行后，窗口标题和任务栏显示的产品名是 **番茄超市**。
+> GitHub 的 Release 资产名不接受非 ASCII 字符，所以下载到的文件名是 `tomatoReader-v1.0.0.exe`。
+> 双击运行后，窗口标题和任务栏显示的产品名是 **番茄阅读器**。
 
 ### 2. 双击运行
 
 把 exe 复制到任意目录（U 盘、桌面、只读共享都可以），双击即可。**没有安装步骤、没有服务、没有依赖目录。**
 
-首次启动会在 `%LOCALAPPDATA%\fqapp-pc` 建立数据目录，之后所有状态（书架、收藏、阅读进度）都在那里。删掉那个目录就等于完全卸载。
+首次启动会在 `%LOCALAPPDATA%\tomatoReader` 建立数据目录，之后所有状态（书架、收藏、阅读进度）都在那里。删掉那个目录就等于完全卸载。
 
 ### 3. 校验下载
 
 Release 里同时提供 `SHA256SUMS`，其中的文件名与资产名一致：
 
 ```powershell
-Get-FileHash .\tomato-supermarket-v1.0.0.exe -Algorithm SHA256
+Get-FileHash .\tomatoReader-v1.0.0.exe -Algorithm SHA256
 # 与 SHA256SUMS 里的值一致即未被篡改
 ```
 
@@ -118,18 +129,18 @@ Get-FileHash .\tomato-supermarket-v1.0.0.exe -Algorithm SHA256
 默认数据目录在 `%LOCALAPPDATA%`，这样 exe 本身永远只有一个文件。想做成纯 U 盘绿色版：
 
 ```powershell
-$env:FQPC_HOME = "E:\fqapp-data"
-.\番茄超市.exe
+$env:TOMATOREADER_HOME = "E:\tomatoReader-data"
+.\番茄阅读器.exe
 ```
 
-`FQPC_HOME` 指向的目录会成为唯一的数据落点（含设备池、漫画图片缓存、日志）。
+`TOMATOREADER_HOME` 指向的目录会成为唯一的数据落点（含设备池、漫画图片缓存、日志）。
 
 ---
 
 ## 它是怎么跑起来的
 
 ```
-番茄超市.exe  (单个文件)
+番茄阅读器.exe  (单个文件)
 ├── desktop/        Tauri v2 外壳：窗口、单实例、资源内嵌、loopback 启动
 ├── core/           fqapi_core：与 Android 版完全一致的 Rust 核心
 ├── ui/             Web UI：发现 / 搜索 / 详情 / 阅读 / 听书 / 短剧 / 漫画 / 书架 / 设置
@@ -155,15 +166,15 @@ Web UI 的 origin 是 `http://127.0.0.1:<端口>`。端口一变，浏览器就�
 需要 Rust stable（已在 1.99.0 上验证）。Node、Tauri CLI 都不需要。
 
 ```powershell
-cargo build --release -p fqpc
-# 产物: target\release\fqpc.exe
+cargo build --release -p tomato-reader
+# 产物: target\release\tomato-reader.exe
 ```
 
 或者用封装脚本，它会顺便产出校验和：
 
 ```powershell
 .\tools\build.ps1
-# 产物: dist\番茄超市.exe + dist\SHA256SUMS
+# 产物: dist\番茄阅读器.exe + dist\SHA256SUMS
 ```
 
 > 改过 `ui/` 下的文件后必须重新 `cargo build`——UI 是**编译期内嵌**进 exe 的，不是运行时从磁盘读取。
@@ -182,7 +193,7 @@ cargo test --offline -p fqapi_core   # 核心协议与回归测试
 ## 已知限制
 
 - **仅 Windows x64。** 外壳用了 Tauri v2 + WebView2，跨平台需要另行适配。
-- **设备池明文存储。** Android 版用 Keystore 里的密钥加密设备池，PC 版没有接入 DPAPI，核心会在日志里提示 `saving device pool unencrypted`。设备身份存放在 `%LOCALAPPDATA%\fqapp-pc\config\device_pool.json`，属于本机用户数据。
+- **设备池明文存储。** Android 版用 Keystore 里的密钥加密设备池，PC 版没有接入 DPAPI，核心会在日志里提示 `saving device pool unencrypted`。设备身份存放在 `%LOCALAPPDATA%\tomatoReader\config\device_pool.json`，属于本机用户数据。
 - **听书目前走语音合成。** 上游的音频播放接口会返回 `invalid aid`，拿不到音频流；听书改为用系统语音合成朗读上游提供的带时间戳脚本，效果与安卓端的系统 TTS 一致，但音色取决于系统里安装的中文语音包。
 - **部分推荐频道上游可能返回空。** 书城、听书、看剧、漫画频道内容稳定；小说与经典频道是否可用取决于番茄当前的 `tab_type` 配置，页面会提示「这个频道暂时没有内容」而不是转圈。
 - **仅内容消费，不提供登录与社交写入。** 与 Android 版范围一致。
@@ -191,4 +202,4 @@ cargo test --offline -p fqapi_core   # 核心协议与回归测试
 
 ## 许可
 
-沿用上游仓库的 `LICENSE`。
+沿用上游项目 [vdnight89/tomato-supermarket](https://github.com/vdnight89/tomato-supermarket) 与 [POf-L/Fanqie-novel-Downloader](https://github.com/POf-L/Fanqie-novel-Downloader) 的 GPL-3.0 `LICENSE`，详见仓库根目录的 `LICENSE` 文件。

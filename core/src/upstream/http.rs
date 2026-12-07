@@ -112,7 +112,7 @@ impl HttpTransport {
             .await
             .map_err(|e| TransportError::Network(e.to_string()))?;
         let status = resp.status().as_u16();
-        let headers: Vec<(String, String)> = resp
+        let mut headers: Vec<(String, String)> = resp
             .headers()
             .iter()
             .map(|(k, v)| {
@@ -144,7 +144,12 @@ impl HttpTransport {
         let gzip_magic = body.len() >= 2 && body[0] == 0x1f && body[1] == 0x8b;
         if gzip_header || gzip_magic {
             match gunzip_capped(&body, MAX_GUNZIP_BYTES) {
-                Ok(inflated) => body = inflated,
+                Ok(inflated) => {
+                    body = inflated;
+                    // The body is now plaintext; leaving the header would let a
+                    // future caller decompress a second time.
+                    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-encoding"));
+                }
                 // A gzip bomb is a hard failure, never a silent pass-through.
                 Err(GunzipError::OverLimit) => {
                     return Err(TransportError::Network(format!(

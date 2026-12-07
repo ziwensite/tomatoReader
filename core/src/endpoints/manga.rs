@@ -22,32 +22,15 @@ use sha2::{Digest, Sha256};
 use crate::endpoints::base::{
     dragon_read_headers, Upstream, UpstreamMode, UpstreamRequestSpec, UA_WINDOWS_BROWSER,
 };
-use crate::endpoints::util::{default_val, go_query_escape, user_agent_headers};
+use crate::endpoints::util::{build_content_url, default_val, go_query_escape, user_agent_headers};
 use crate::endpoints::{Ctx, Params, Server};
 use crate::error::{ApiError, ApiResult};
-
-const CONTENT_FULL_URL: &str = "https://reading.snssdk.com/reading/reader/full/v/";
-const CONTENT_BATCH_URL: &str =
-    "https://api5-normal-sinfonlineb.fqnovel.com/reading/reader/batch_full/v";
 
 /// bookDetailLegacyURLPrefix (hostFQNovel + the legacy detail path).
 const BOOK_DETAIL_LEGACY_URL_PREFIX: &str =
     "https://api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/detail/v?book_id=";
 /// bookDetailLegacyQuerySuffix.
 const BOOK_DETAIL_LEGACY_QUERY_SUFFIX: &str = "&aid=1967&app_name=novelapp&channel=xiaomi_1967_64&version_code=65132&version_name=6.5.1.32&device_platform=android&os=android&device_id={device_id}&iid={install_id}&ssmix=a&device_type=FRD-AL10&device_brand=honor&language=zh&os_api=28&os_version=9&manifest_version_code=65132&resolution=1080*1920&dpi=480&update_version_code=65132&pv_player=65132&ac=wifi&host_abi=arm64-v8a&dragon_device_type=phone&rom_version=FRD-AL10%2B8.0.0.556%28C00%29&compliance_status=0";
-
-/// buildContentURL (shared with the content endpoint).
-fn build_content_url(item_id: &str, api_type: &str) -> String {
-    if api_type == "full" {
-        format!(
-            "{CONTENT_FULL_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&item_id={item_id}&os_version=0&version_code=66.9"
-        )
-    } else {
-        format!(
-            "{CONTENT_BATCH_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&os_version=0&version_code=66.9&book_id=0&item_ids={item_id}&novel_text_type=1&req_type=1"
-        )
-    }
-}
 
 /// mangaContentMeta.
 #[derive(Debug, Default, Deserialize)]
@@ -323,55 +306,71 @@ struct MangaPicInfo {
     pic_url: String,
 }
 
+/// An encrypted manga image smaller than this cannot hold a valid payload.
+const MIN_MANGA_IMAGE_BYTES: usize = 100;
+
 /// Manga.parseAndDownload: extracts the picInfos JSON, downloads and decrypts
 /// every image, writes them to the src dir, and returns the served URLs / HTML.
-async fn parse_and_download(ctx: &Ctx, content: &str, show_html: bool) -> (Vec<String>, String) {
+async fn parse_and_download(
+    ctx: &Ctx,
+    content: &str,
+    show_html: bool,
+) -> (Vec<String>, String, usize) {
     let start = match content.find('{') {
         Some(s) => s,
-        None => return (Vec::new(), String::new()),
+        None => return (Vec::new(), String::new(), 0),
     };
     let end = match content.rfind('}') {
         Some(e) => e,
-        None => return (Vec::new(), String::new()),
+        None => return (Vec::new(), String::new(), 0),
     };
     if end <= start {
-        return (Vec::new(), String::new());
+        return (Vec::new(), String::new(), 0);
     }
 
     let payload: MangaPayload = match serde_json::from_str(&content[start..end + 1]) {
         Ok(p) => p,
-        Err(_) => return (Vec::new(), String::new()),
+        Err(_) => return (Vec::new(), String::new(), 0),
     };
     let pic_infos = payload.pic_infos.unwrap_or_default();
     if payload.encrypt_key.is_empty() || pic_infos.is_empty() {
-        return (Vec::new(), String::new());
+        return (Vec::new(), String::new(), 0);
     }
     let key_bytes = match hex::decode(&payload.encrypt_key) {
         Ok(k) if k.len() == 32 => k,
-        _ => return (Vec::new(), String::new()),
+        _ => return (Vec::new(), String::new(), 0),
     };
 
     if std::fs::create_dir_all(&ctx.src_dir).is_err() {
-        return (Vec::new(), String::new());
+        return (Vec::new(), String::new(), 0);
     }
 
     let mut urls: Vec<String> = Vec::new();
     let mut html = String::new();
     let mut last_written: Option<std::path::PathBuf> = None;
+    let mut failed = 0usize;
     for (i, pic) in pic_infos.iter().enumerate() {
         if pic.pic_url.is_empty() {
+            failed += 1;
             continue;
         }
         let enc = match download_image(ctx, &pic.pic_url).await {
             Ok(d) => d,
-            Err(_) => continue,
+            Err(_) => {
+                failed += 1;
+                continue;
+            }
         };
-        if enc.len() <= 100 {
+        if enc.len() <= MIN_MANGA_IMAGE_BYTES {
+            failed += 1;
             continue;
         }
         let dec = match decrypt_manga_image(&enc, &key_bytes) {
             Ok(d) => d,
-            Err(_) => continue,
+            Err(_) => {
+                failed += 1;
+                continue;
+            }
         };
         let format = detect_image_format(&dec, &pic.pic_url);
         // Note: content-addressed manga files prevent chapter URL basename
@@ -379,6 +378,7 @@ async fn parse_and_download(ctx: &Ctx, content: &str, show_html: bool) -> (Vec<S
         let name = image_file_name(&dec, &format);
         let fp = std::path::Path::new(&ctx.src_dir).join(&name);
         if write_image_once(&fp, &dec).await.is_err() {
+            failed += 1;
             continue;
         }
         last_written = Some(fp.clone());
@@ -401,7 +401,7 @@ async fn parse_and_download(ctx: &Ctx, content: &str, show_html: bool) -> (Vec<S
     if let Some(last) = last_written {
         crate::endpoints::video::prune_src_cache(&ctx.src_dir, &last);
     }
-    (urls, html)
+    (urls, html, failed)
 }
 
 fn image_file_name(image: &[u8], format: &str) -> String {
@@ -3035,11 +3035,11 @@ fn handle<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value
             return Ok(json!({ "content": content }));
         }
 
-        let (imgs, html) = parse_and_download(ctx, &content, show_html).await;
+        let (imgs, html, failed) = parse_and_download(ctx, &content, show_html).await;
         if show_html {
-            return Ok(json!({ "content": html }));
+            return Ok(json!({ "content": html, "failed_images": failed }));
         }
-        Ok(json!({ "images": imgs }))
+        Ok(json!({ "images": imgs, "failed_images": failed }))
     })
 }
 

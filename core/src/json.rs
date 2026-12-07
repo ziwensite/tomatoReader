@@ -10,10 +10,6 @@ pub fn as_map(v: &Value) -> Option<&Map<String, Value>> {
     v.as_object()
 }
 
-pub fn as_map_mut(v: &mut Value) -> Option<&mut Map<String, Value>> {
-    v.as_object_mut()
-}
-
 pub fn as_array(v: &Value) -> Option<&Vec<Value>> {
     v.as_array()
 }
@@ -87,11 +83,13 @@ pub fn strip_html_tags(s: &str) -> String {
             buf.push(ch);
         }
     }
+    // Note: the tag-stripping loop above already removed literal < and >.
+    // Keep the entities decoded here so their text survives; removing them
+    // again would undo the replacement and contradict the Go implementation.
     buf.replace("&nbsp;", " ")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")
-        .replace(['<', '>'], "")
 }
 
 /// Go's `webOK`.

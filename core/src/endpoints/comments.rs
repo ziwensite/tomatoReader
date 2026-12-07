@@ -8,7 +8,9 @@ use crate::endpoints::base::{
     dragon_read_headers, dragon_read_json_headers, Upstream, UpstreamMode, UpstreamRequestSpec,
     HOST_FQNOVEL,
 };
-use crate::endpoints::util::{clean_item_ids, default_val, int_default};
+use crate::endpoints::util::{
+    clean_item_ids, default_val, int_default, reading_724_params, set_param,
+};
 use crate::endpoints::{Ctx, Params, Server};
 use crate::error::{ApiError, ApiResult};
 
@@ -52,54 +54,11 @@ fn go_path_escape(s: &str) -> String {
     out
 }
 
-/// The shared reading724Params() query bag from content_util.go.
-fn reading724_params() -> Vec<(String, String)> {
-    vec![
-        ("iid".to_string(), "{install_id}".to_string()),
-        ("device_id".to_string(), "{device_id}".to_string()),
-        ("ac".to_string(), "wifi".to_string()),
-        ("channel".to_string(), "xiaomi_1967_64".to_string()),
-        ("aid".to_string(), "1967".to_string()),
-        ("app_name".to_string(), "novelapp".to_string()),
-        ("version_code".to_string(), "72432".to_string()),
-        ("version_name".to_string(), "7.2.4.32".to_string()),
-        ("device_platform".to_string(), "android".to_string()),
-        ("os".to_string(), "android".to_string()),
-        ("ssmix".to_string(), "a".to_string()),
-        ("device_type".to_string(), "25053RT47C".to_string()),
-        ("device_brand".to_string(), "Redmi".to_string()),
-        ("language".to_string(), "zh".to_string()),
-        ("os_api".to_string(), "36".to_string()),
-        ("os_version".to_string(), "16".to_string()),
-        ("manifest_version_code".to_string(), "72432".to_string()),
-        ("resolution".to_string(), "1280*2620".to_string()),
-        ("dpi".to_string(), "520".to_string()),
-        ("update_version_code".to_string(), "72432".to_string()),
-        ("host_abi".to_string(), "arm64-v8a".to_string()),
-        ("dragon_device_type".to_string(), "phone".to_string()),
-        ("pv_player".to_string(), "72432".to_string()),
-        ("compliance_status".to_string(), "0".to_string()),
-        ("need_personal_recommend".to_string(), "1".to_string()),
-        ("player_so_load".to_string(), "1".to_string()),
-        ("is_android_pad_screen".to_string(), "0".to_string()),
-        (
-            "rom_version".to_string(),
-            "miui_V816_OS3.0.9.0.WOLCNXM".to_string(),
-        ),
-    ]
-}
-
 /// reading724LargeScreenParams(): same bag with the large-screen resolution.
 fn reading724_large_screen_params() -> Vec<(String, String)> {
-    let mut params = reading724_params();
+    let mut params = reading_724_params();
     set_param(&mut params, "resolution", "1280*2772");
     params
-}
-
-/// Go's url.Values.Set: replace every existing value for the key.
-fn set_param(params: &mut Vec<(String, String)>, key: &str, value: &str) {
-    params.retain(|(k, _)| k != key);
-    params.push((key.to_string(), value.to_string()));
 }
 
 /// Go's splitCSV: parse a comma separated id list, dropping blanks.
@@ -303,7 +262,7 @@ fn handle_book_reviews<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, Ap
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: format!("{BOOK_REVIEWS_PATH}{}/v1", go_path_escape(&group_id)),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(body),
                 headers: dragon_read_json_headers(),
                 ..Default::default()
@@ -349,7 +308,7 @@ fn handle_playlet_comments<'a>(
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: format!("{BOOK_REVIEWS_PATH}{}/v1/", go_path_escape(&series_id)),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(body),
                 headers: dragon_read_json_headers(),
                 ..Default::default()
@@ -497,7 +456,7 @@ fn handle_playlet_comment_digg<'a>(
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: COMMENT_DIGG_PATH.to_string(),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(
                     serde_json::to_vec(&body).map_err(|e| ApiError::Internal(e.to_string()))?,
                 ),
@@ -556,7 +515,7 @@ fn handle_playlet_comment_reply<'a>(
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: COMMENT_REPLY_ADD_PATH.to_string(),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(
                     serde_json::to_vec(&body).map_err(|e| ApiError::Internal(e.to_string()))?,
                 ),
@@ -637,7 +596,7 @@ fn handle_playlet_comment_add<'a>(
             },
         })?;
 
-        let mut query = reading724_params();
+        let mut query = reading_724_params();
         set_param(&mut query, "aid", "1967");
 
         Upstream::new(ctx.up.clone())
@@ -684,7 +643,7 @@ fn handle_playlet_hot_comments<'a>(
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: format!("{BOOK_REVIEWS_PATH}{}/v1/", go_path_escape(&group_id)),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(body),
                 headers: dragon_read_json_headers(),
                 ..Default::default()
@@ -729,7 +688,7 @@ fn handle_playlet_danmaku<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a,
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: format!("{BOOK_REVIEWS_PATH}{}/v1/", go_path_escape(&vid)),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(body),
                 headers: dragon_read_json_headers(),
                 ..Default::default()
@@ -757,7 +716,7 @@ fn handle_idea_list<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiRe
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: format!("{IDEA_LIST_PATH}{}/v1/", go_path_escape(&item_id)),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(body),
                 headers: dragon_read_json_headers(),
                 ..Default::default()
@@ -860,7 +819,7 @@ fn handle_playlet_comment_replies<'a>(
                 method: Some("POST".to_string()),
                 host: HOST_FQNOVEL.to_string(),
                 path: format!("{COMMENT_REPLIES_PATH}{}/v1/", go_path_escape(&comment_id)),
-                params: reading724_params(),
+                params: reading_724_params(),
                 body: Some(body),
                 headers: dragon_read_json_headers(),
                 ..Default::default()
@@ -924,7 +883,7 @@ fn handle_chapter_summary<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a,
         // book_id is optional context in the REST route.
         let book_id = params.get_str("book_id");
 
-        let mut query = reading724_params();
+        let mut query = reading_724_params();
         set_param(&mut query, "item_ids", &item_ids);
         set_param(&mut query, "book_id", &book_id);
 

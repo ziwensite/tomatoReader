@@ -207,9 +207,7 @@ impl Registrar {
         let secret_key = match self.register_key(&device_id, &install_id).await {
             Ok(k) => k,
             Err(e) => {
-                log_line(&format!(
-                    "registerKey failed (secret_key will be empty): {e}"
-                ));
+                log::warn!("registerKey failed (secret_key will be empty): {e}");
                 String::new()
             }
         };
@@ -448,10 +446,13 @@ impl Registrar {
         let post_json =
             serde_json::to_vec(&json!({ "content": content })).map_err(|e| e.to_string())?;
         let compressed = gzip(&post_json);
-        let sig_headers = self.sign.generate_headers(&param_string, Some(&compressed));
 
         let mut last_err = String::new();
         for _attempt in 0..3 {
+            // Regenerate the signature on every attempt: x-khronos timestamps
+            // and Argus/Ladon nonces must be fresh, or a retry is a replay that
+            // the upstream can reject as a duplicate.
+            let sig_headers = self.sign.generate_headers(&param_string, Some(&compressed));
             let mut headers = vec![
                 ("User-Agent".to_string(), "com.dragon.read".to_string()),
                 ("Content-Encoding".to_string(), "gzip".to_string()),
@@ -550,8 +551,4 @@ fn pick_str(v: &Value, keys: &[&str]) -> String {
         }
     }
     String::new()
-}
-
-fn log_line(msg: &str) {
-    let _ = msg;
 }

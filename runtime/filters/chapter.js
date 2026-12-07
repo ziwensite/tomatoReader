@@ -50,8 +50,9 @@ function filter(data) {
     // ── Case 4: batch_full/v API — {data: {item_id: {title, content, ...}, ...}}
     // → [{item_id, title, content}] or single {item_id, title, content}
     var batchChapters = [];
-    for (var key in d) {
-        var ch = d[key];
+    var batchData = (d && d.data && typeof d.data === 'object') ? d.data : d;
+    for (var key in batchData) {
+        var ch = batchData[key];
         if (ch && typeof ch === 'object' && typeof ch.content === 'string') {
             batchChapters.push({
                 item_id: key,

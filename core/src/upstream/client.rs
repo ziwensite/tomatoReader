@@ -10,8 +10,13 @@ use crate::upstream::http::{HttpTransport, TransportError};
 pub const DEFAULT_USER_AGENT: &str = "com.dragon.read/66732 (Linux; U; Android 10; zh_CN; Pixel 4 XL; Build/QD1A.190821.007;tt-ok/3.12.13.4-tiktok)";
 
 /// HTTP codes treated as device-auth failures.
+///
+/// 10001/10002 are upstream *business* codes that may arrive in a JSON body
+/// with HTTP 200; they can never be HTTP status values. Body-level rejection
+/// is handled by the endpoint-specific logic (e.g. `audio_play_device_rejected`)
+/// or by the device-signed retry path.
 fn is_auth_fail_status(status: u16) -> bool {
-    matches!(status, 401 | 403 | 10001 | 10002)
+    matches!(status, 401 | 403)
 }
 
 #[derive(Debug, Clone)]

@@ -161,6 +161,23 @@
             margin-top: 16px;
         }
 
+        .download-group {
+            display: inline-flex;
+            gap: 6px;
+            align-items: stretch;
+        }
+
+        .format-select {
+            min-height: 42px;
+            border: 1px solid rgba(47, 111, 237, 0.25);
+            border-radius: 12px;
+            padding: 0 10px;
+            background: rgba(47, 111, 237, 0.06);
+            color: var(--primary);
+            font: inherit;
+            cursor: pointer;
+        }
+
         .action-btn,
         .pager button {
             min-height: 42px;
@@ -352,8 +369,16 @@
 
                 <div class="actions">
                     <button class="action-btn primary" id="startBtn" type="button" disabled>开始阅读</button>
-                    <button class="action-btn secondary" id="frontendDownloadBtn" type="button">前端极速下载</button>
-                    <button class="action-btn secondary" id="backendDownloadBtn" type="button">后端打包下载</button>
+                    <div class="download-group">
+                        <button class="action-btn secondary" id="frontendDownloadBtn" type="button">下载全书</button>
+                        <select id="downloadFormatSelect" class="format-select" aria-label="下载格式">
+                            <option value="txt">TXT</option>
+                            <option value="epub">EPUB</option>
+                            <option value="html">HTML</option>
+                            <option value="md">Markdown</option>
+                        </select>
+                    </div>
+                    <button class="action-btn secondary" id="backendDownloadBtn" type="button">后端 TXT 下载</button>
                     <button class="action-btn secondary" id="clearCacheBtn" type="button">清理缓存</button>
                     <button class="action-btn secondary" id="favoriteBtn" type="button">加入收藏</button>
                 </div>
@@ -378,6 +403,7 @@
     </div>
 
     <script src="/assets/storage.js"></script>
+    <script src="/assets/ebook.js"></script>
     <script>
         const params = new URLSearchParams(location.search);
         const source = params.get("source") || "";
@@ -417,18 +443,18 @@
         }
 
         function paintFavorite(entry) {
-            if (!favoriteBtn || !window.FQPC) return;
-            const on = FQPC.shelf.isFavorite(entry);
+            if (!favoriteBtn || !window.TomatoReader) return;
+            const on = TomatoReader.shelf.isFavorite(entry);
             favoriteBtn.textContent = on ? "取消收藏" : "加入收藏";
             favoriteBtn.classList.toggle("primary", on);
         }
 
-        if (favoriteBtn && window.FQPC) {
+        if (favoriteBtn && window.TomatoReader) {
             favoriteBtn.addEventListener("click", () => {
                 const entry = shelfEntry(null);
-                const on = FQPC.shelf.toggleFavorite(entry);
+                const on = TomatoReader.shelf.toggleFavorite(entry);
                 paintFavorite(entry);
-                FQPC.toast(on ? "已加入收藏" : "已取消收藏");
+                TomatoReader.toast(on ? "已加入收藏" : "已取消收藏");
             });
             paintFavorite(shelfEntry(null));
         }
@@ -438,7 +464,7 @@
         // 漫剧 and 短剧 are both series vids and share the video chain.
         function openChapter(itemId) {
             const query = `source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(bookId)}&item_id=${encodeURIComponent(itemId)}&tab=${encodeURIComponent(tab)}`;
-            location.href = window.FQPC ? FQPC.route.player(tab, source, bookId, itemId) : `/read.html?${query}`;
+            location.href = window.TomatoReader ? TomatoReader.route.player(tab, source, bookId, itemId) : `/read.html?${query}`;
         }
 
         const START_LABELS = {
@@ -464,7 +490,7 @@
             startBtn.style.cursor = ready ? "" : "not-allowed";
 
             const base = START_LABELS[tab] || "开始阅读";
-            const resume = ready && window.FQPC && FQPC.shelf.historyList()
+            const resume = ready && window.TomatoReader && TomatoReader.shelf.historyList()
                 .some((entry) => entry.id === bookId && entry.tab === tab && entry.chapter);
             // "继续阅读" only when there is actually somewhere to continue from.
             startBtn.textContent = resume ? base.replace("开始", "继续") : base;
@@ -473,8 +499,8 @@
             startBtn.addEventListener("click", () => {
                 if (!chapterData.length) return;
                 let itemId = chapterData[0].id;
-                if (window.FQPC) {
-                    const previous = FQPC.shelf.historyList()
+                if (window.TomatoReader) {
+                    const previous = TomatoReader.shelf.historyList()
                         .find((entry) => entry.id === bookId && entry.tab === tab && entry.chapter);
                     if (previous) {
                         const found = chapterData.find((chapter) => chapter.id === previous.chapter);
@@ -595,15 +621,17 @@
         }
 
         function formatDetail(payload) {
-            if (source === "番茄") return { title: payload?.data?.book_name || "未知作品", author: payload?.data?.author || "未知作者", desc: payload?.data?.abstract || "", cover: payload?.data?.expand_thumb_url || "", tags: payload?.data?.tags ? payload.data.tags.split(",") : [] };
+            if (source !== "番茄") return { title: "暂不支持的来源", author: "未知作者", desc: "", cover: "", tags: [] };
+            return { title: payload?.data?.book_name || "未知作品", author: payload?.data?.author || "未知作者", desc: payload?.data?.abstract || "", cover: payload?.data?.expand_thumb_url || "", tags: payload?.data?.tags ? payload.data.tags.split(",") : [] };
         }
 
         function formatDirectory(payload) {
-            if (source === "番茄") return (payload?.data?.data?.chapterListWithVolume || []).map(volume => ({ volume: volume?.[0]?.volume_name || "正文", chapters: (volume || []).map(item => ({ id: item.itemId, title: item.title })) }));
+            if (source !== "番茄") return [];
+            return (payload?.data?.data?.chapterListWithVolume || []).map(volume => ({ volume: volume?.[0]?.volume_name || "正文", chapters: (volume || []).map(item => ({ id: item.itemId, title: item.title })) }));
         }
         function renderDetail(detail) {
             titleEl.textContent = detail.title;
-            coverEl.src = detail.cover || `https://picsum.photos/320/460?random=${Math.random()}`;
+            coverEl.src = detail.cover || "/assets/favicon.png";
             coverEl.referrerPolicy = "no-referrer";
             descEl.textContent = detail.desc || "暂无简介";
 
@@ -621,9 +649,9 @@
                 tagsEl.appendChild(span);
             });
 
-            if (window.FQPC) {
+            if (window.TomatoReader) {
                 const entry = shelfEntry(detail);
-                FQPC.enrich(entry);
+                TomatoReader.enrich(entry);
                 paintFavorite(entry);
             }
         }
@@ -808,7 +836,7 @@
                             return;
                         }
                         if (downloadAbort || failure) return;
-                        chapterOutputs[index] = `${chapter.title}\n    ${text.replace(/\n/g, "\n    ")}\n\n`;
+                        chapterOutputs[index] = { title: chapter.title, content: text };
                         finished += 1;
                         const percent = Math.floor((finished / allChapters.length) * 100);
                         progressBar.style.width = `${percent}%`;
@@ -824,13 +852,13 @@
                 }
                 if (failure) throw failure;
 
-                const output = `\u4e66\u540d\uff1a${titleEl.textContent}\n\u7b80\u4ecb\uff1a\n${descEl.textContent}\n\n${chapterOutputs.join("")}`;
-                const blob = new Blob([output], { type: "text/plain;charset=utf-8" });
-                const a = document.createElement("a");
-                a.href = URL.createObjectURL(blob);
-                a.download = `${safeFileName(titleEl.textContent)}.txt`;
-                a.click();
-                URL.revokeObjectURL(a.href);
+                const format = document.getElementById("downloadFormatSelect")?.value || "txt";
+                const book = {
+                    title: titleEl.textContent,
+                    description: descEl.textContent,
+                    chapters: chapterOutputs.filter(Boolean)
+                };
+                window.TomatoReaderBookExport.download(book, format);
                 progressText.textContent = "\u4e0b\u8f7d\u5b8c\u6210";
                 progressBar.style.width = "100%";
             } catch (error) {

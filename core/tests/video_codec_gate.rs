@@ -296,8 +296,10 @@ async fn stream_variants_merge_the_fallback_list_so_the_top_tier_survives() {
         "https://example.invalid/1080.mp4"
     );
     assert_eq!(
-        body["variants"][0]["key_hex"].as_str().expect("key").len(),
-        32,
+        hex::decode(body["variants"][0]["key_hex"].as_str().expect("key"))
+            .expect("key_hex must be valid hex")
+            .len(),
+        16,
         "{body}"
     );
     assert!(upstream.requests().iter().any(|r| r.path == "/fallback"));

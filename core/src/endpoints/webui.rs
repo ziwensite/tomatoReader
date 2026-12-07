@@ -4,7 +4,9 @@ use serde_json::{json, Map, Value};
 
 use crate::dispatch::Response;
 use crate::endpoints::{Params, Server};
-use crate::json::{as_map, extract_upstream_data, strip_html_tags, web_err, web_ok};
+use crate::json::{
+    as_map, extract_upstream_data, first_map_string, strip_html_tags, web_err, web_ok,
+};
 use crate::sign::query_param;
 
 const FANQIE_BOOK_PAGE_URL_FORMAT: &str = "https://fanqienovel.com/page/%s";
@@ -74,7 +76,9 @@ async fn handle_web_search(server: &Server, q: &Params) -> Response {
     if page < 1 {
         page = 1;
     }
-    let offset = ((page - 1) * 9).to_string();
+    // The UI requests 10 items per page; an offset step of 9 repeats/omits one
+    // item on every page after the first.
+    let offset = ((page - 1) * 10).to_string();
 
     let mut params = Params::new();
     params.set("query", query);
@@ -345,28 +349,6 @@ pub fn transform_series_data(data: &Value) -> Value {
     out
 }
 
-pub fn first_map_string(m: &Map<String, Value>, keys: &[&str]) -> String {
-    for key in keys {
-        let Some(v) = m.get(*key) else { continue };
-        if v.is_null() {
-            continue;
-        }
-        if let Some(s) = v.as_str() {
-            let t = s.trim();
-            if !t.is_empty() {
-                return t.to_string();
-            }
-            continue;
-        }
-        if let Some(s) = crate::json::value_to_string(v) {
-            if !s.is_empty() {
-                return s;
-            }
-        }
-    }
-    String::new()
-}
-
 // --- Content ---
 async fn handle_web_content(server: &Server, q: &Params) -> Response {
     let source = q.get_str("source");
@@ -464,6 +446,9 @@ async fn handle_web_download(server: &Server, q: &Params) -> Response {
         Ok(v) => v,
         Err(e) => return web_json(500, &web_err(500, &e)),
     };
+    if web_upstream_failed(&dir_result) {
+        return web_json(500, &web_err(500, &dir_result.to_string()));
+    }
 
     let chapters = extract_chapter_list(&dir_result);
     let mut out = String::new();

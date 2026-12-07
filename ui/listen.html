@@ -20,7 +20,7 @@
             --shadow: 0 18px 40px rgba(18, 28, 45, 0.08);
         }
 
-        body.theme-dark {
+        body.dark {
             --bg: #10161d;
             --card: rgba(21, 29, 39, 0.94);
             --card-soft: rgba(255, 255, 255, 0.03);
@@ -43,7 +43,7 @@
             font-family: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
         }
 
-        body.theme-dark {
+        body.dark {
             background: linear-gradient(180deg, var(--bg), #151d26);
         }
 
@@ -509,7 +509,7 @@
         const settingsPanel = document.getElementById("settingsPanel");
 
         function applyTheme() {
-            document.body.classList.toggle("theme-dark", currentTheme === "dark");
+            document.body.classList.toggle("dark", currentTheme === "dark");
             themeToggle.innerHTML = currentTheme === "dark" ? '<i class="fas fa-sun"></i>' : '<i class="fas fa-moon"></i>';
         }
 
@@ -577,6 +577,11 @@
                 ttsText.textContent = "本章朗读完毕";
                 ttsText.classList.add("pending");
                 setStatus("朗读完毕");
+                // The audio path honours autoplayNext in its ended handler;
+                // TTS needs the same behaviour when finishing a chapter.
+                if (autoNext && currentIndex < chapters.length - 1) {
+                    goToIndex(currentIndex + 1);
+                }
                 return;
             }
             tts.index = index;
@@ -586,6 +591,7 @@
             const voice = pickVoice();
             if (voice) utterance.voice = voice;
             utterance.rate = Number(audio.playbackRate) || 1;
+            utterance.volume = Number(window.TomatoReader?.prefs?.get("volume") ?? 1) || 1;
             utterance.onend = () => {
                 if (!tts.active) return;
                 speakFrom(index + 1);
@@ -610,9 +616,17 @@
                 setStatus("这一章没有可朗读的文本");
                 return;
             }
-            // WebView2 首次调用 getVoices() 可能返回空，voiceschanged 之后再补。
-            if (window.speechSynthesis && !speechSynthesis.getVoices().length) {
-                speechSynthesis.addEventListener("voiceschanged", () => speakFrom(tts.index), { once: true });
+            if (!window.speechSynthesis) {
+                setStatus("当前环境不支持语音合成");
+                return;
+            }
+            // WebView2 首次调用 getVoices() 可能返回空。Wait for the voice list
+            // before starting; starting both here and in the voiceschanged
+            // callback would launch two overlapping utterance chains.
+            if (!speechSynthesis.getVoices().length) {
+                speechSynthesis.addEventListener("voiceschanged", () => speakFrom(0), { once: true });
+                setStatus("正在准备语音包…");
+                return;
             }
             speakFrom(0);
             playBtn.innerHTML = '<i class="fas fa-pause"></i> 暂停';
@@ -870,7 +884,7 @@
         catalogToggle.addEventListener("click", () => openPanel(catalogPanel));
         settingsToggle.addEventListener("click", () => openPanel(settingsPanel));
         themeToggle.addEventListener("click", () => {
-            currentTheme = document.body.classList.contains("theme-dark") ? "light" : "dark";
+            currentTheme = document.body.classList.contains("dark") ? "light" : "dark";
             appStorage.setItem(THEME_KEY, currentTheme);
             applyTheme();
         });

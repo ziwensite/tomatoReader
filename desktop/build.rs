@@ -33,19 +33,18 @@ fn embed_assets() {
         .to_path_buf();
 
     let mut seeds: Vec<Seed> = Vec::new();
-    collect(&repo.join("ui"), "web", true, &mut seeds);
-    collect(
-        &repo.join("runtime").join("config"),
-        "config",
-        false,
-        &mut seeds,
-    );
-    collect(
-        &repo.join("runtime").join("filters"),
-        "filters",
-        true,
-        &mut seeds,
-    );
+    let ui_dir = repo.join("ui");
+    let config_dir = repo.join("runtime").join("config");
+    let filters_dir = repo.join("runtime").join("filters");
+    for dir in [&ui_dir, &config_dir, &filters_dir] {
+        // Watch the directory itself as well as every current file: Cargo stops
+        // tracking new files once any rerun-if-changed is emitted, so adding a
+        // page or filter would otherwise be invisible to an incremental build.
+        println!("cargo:rerun-if-changed={}", dir.display());
+    }
+    collect(&ui_dir, "web", true, &mut seeds);
+    collect(&config_dir, "config", false, &mut seeds);
+    collect(&filters_dir, "filters", true, &mut seeds);
     seeds.sort_by(|a, b| a.0.cmp(&b.0));
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));

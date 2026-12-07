@@ -20,11 +20,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
-$ff = @(
-    (Get-Command ffmpeg -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
-    'D:\nvm\nodejs\ffmpeg.exe'
-) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if (-not $ff) { throw 'ffmpeg not found on PATH' }
+$ff = (Get-Command ffmpeg -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+if (-not $ff) { throw 'ffmpeg not found on PATH; install ffmpeg and add it to PATH' }
 
 $before = 0
 $after = 0

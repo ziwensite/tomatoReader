@@ -9,9 +9,9 @@
     <title>漫画阅读</title>
     <style>
         :root { --bg:#eef2f6; --card:rgba(255,255,255,.94); --text:#18212f; --sub:#627182; --line:rgba(24,33,47,.1); --accent:#2f6fed; --accent-soft:rgba(47,111,237,.12); --shadow:0 18px 40px rgba(18,28,45,.08); }
-        body.theme-dark { --bg:#0f141b; --card:rgba(20,28,38,.94); --text:#f4f7fb; --sub:#a2b1c3; --line:rgba(255,255,255,.08); --accent:#84b5ff; --accent-soft:rgba(132,181,255,.16); --shadow:0 18px 40px rgba(0,0,0,.32); }
+        body.dark { --bg:#0f141b; --card:rgba(20,28,38,.94); --text:#f4f7fb; --sub:#a2b1c3; --line:rgba(255,255,255,.08); --accent:#84b5ff; --accent-soft:rgba(132,181,255,.16); --shadow:0 18px 40px rgba(0,0,0,.32); }
         *{box-sizing:border-box} body{margin:0;background:linear-gradient(180deg,var(--bg),#f7f9fc);color:var(--text);font-family:"MiSans","HarmonyOS Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
-        body.theme-dark{background:linear-gradient(180deg,var(--bg),#151d26)}
+        body.dark{background:linear-gradient(180deg,var(--bg),#151d26)}
         button,input{font:inherit}
         .wrap{max-width:1380px;margin:0 auto;padding:16px}
         .topbar,.card,.bottom-bar{border:1px solid var(--line);background:var(--card);backdrop-filter:blur(18px);box-shadow:var(--shadow);border-radius:24px}
@@ -37,7 +37,7 @@
         .setting label{color:var(--sub);font-size:13px}
         .viewer{padding:12px}
         .viewer-box{background:rgba(12,18,28,.04);border-radius:18px;padding:12px;min-height:40vh}
-        body.theme-dark .viewer-box{background:rgba(255,255,255,.03)}
+        body.dark .viewer-box{background:rgba(255,255,255,.03)}
         .images{display:grid;gap:var(--comic-gap,8px);justify-items:center}
         .images img{width:100%;max-width:var(--comic-width,920px);display:block;border-radius:16px;background:#dfe6ee}
         .empty{color:var(--sub);text-align:center;padding:48px 20px}
@@ -130,7 +130,6 @@
         const THEME_KEY = "novelapi_theme_v4";
         const SETTINGS_KEY = "novelapi_comic_settings_v3";
         const LAST_KEY = `novelapi_comic_last:${source}:${bookId}`;
-        const sourceKey = source.toLowerCase();
 
         let currentTheme = appStorage.getItem(THEME_KEY) || "light";
         let chapters = [];
@@ -166,7 +165,7 @@
 
         function applyTheme() {
             const resolved = currentTheme === "dark" ? "dark" : "light";
-            document.body.classList.toggle("theme-dark", resolved === "dark");
+            document.body.classList.toggle("dark", resolved === "dark");
             themeToggle.innerHTML = resolved === "dark" ? '<i class="fas fa-sun"></i>' : '<i class="fas fa-moon"></i>';
         }
 
@@ -211,15 +210,7 @@
             settingStatusEl.textContent = `图片宽度 ${comicSettings.width}px，间距 ${comicSettings.gap}px`;
         }
 
-        async function fetchJSON(url) {
-            const response = await fetch(url, { cache: "no-store" });
-            const text = await response.text();
-            const payload = JSON.parse(text);
-            if (!response.ok || payload.code !== 200) {
-                throw new Error(payload.message || "请求失败");
-            }
-            return payload;
-        }
+        const fetchJSON = (url) => window.TomatoReader.fetchJSON(url);
 
         function decodeBase64Maybe(value) {
             if (!value || /<img/i.test(value)) return value;
@@ -290,9 +281,15 @@
                     : extractImages(decodeBase64Maybe(String(rawImages ?? payload.data?.content ?? "")));
                 if (!images.length) throw new Error("没有获取到漫画图片");
                 imageListEl.innerHTML = "";
-                images.forEach((src, index) => {
+                images.forEach((raw, index) => {
+                    // Only http(s) URLs from upstream may be loaded; reject data:,
+                    // blob: and javascript: schemes the same way read.html does.
+                    let src = "";
+                    try { src = new URL(raw, location.href).href; } catch { return; }
+                    if (!/^https?:$/i.test(new URL(src).protocol)) return;
                     const img = document.createElement("img");
                     img.src = src;
+                    img.referrerPolicy = "no-referrer";
                     img.alt = `${current.title} - 第 ${index + 1} 张`;
                     img.loading = index < 2 ? "eager" : "lazy";
                     imageListEl.appendChild(img);
@@ -350,7 +347,7 @@
         catalogToggle.addEventListener("click", () => openSidebar(sidebar));
         themeToggle.addEventListener("click", () => {
             showChrome();
-            currentTheme = document.body.classList.contains("theme-dark") ? "light" : "dark";
+            currentTheme = document.body.classList.contains("dark") ? "light" : "dark";
             appStorage.setItem(THEME_KEY, currentTheme);
             applyTheme();
         });
@@ -381,7 +378,7 @@
 
         // See read.html: the shell reveals the page's own chrome on a top-edge
         // pointer move instead of drawing a second bar over it.
-        document.addEventListener("fqpc:chrome-reveal", () => {
+        document.addEventListener("tomato-reader:chrome-reveal", () => {
             showChrome();
             scheduleChromeHide(4000);
         });

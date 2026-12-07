@@ -16,6 +16,7 @@ rust-version = "1.80"
 # kill the whole process instead. The PC shell has no Dart side, but the shared
 # core is byte-identical and the contract should not drift between editions.
 [profile.release]
+panic = "unwind"
 opt-level = "s"
 lto = true
 codegen-units = 1

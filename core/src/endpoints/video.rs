@@ -257,9 +257,10 @@ async fn resolve_video_source(ctx: &Ctx, raw: &[u8]) -> VideoSourceResolution {
         if source.is_terminal() {
             return source;
         }
-        if !video_model_encrypted(&model) {
-            continue;
-        }
+        // Do not gate on `video_model_encrypted()`: it only recognises an array
+        // shaped `video_list`, while drama (漫剧) models carry an object and skip
+        // the fallback that holds the 1080p tier. The fallback URL itself is the
+        // authoritative signal.
         let fallback_url = fallback_api_url(&model);
         if fallback_url.is_empty() {
             continue;
@@ -526,28 +527,6 @@ fn extract_video_list_source(video_list: &[Value]) -> VideoSourceResolution {
     })
 }
 
-fn video_model_encrypted(model: &Map<String, Value>) -> bool {
-    let Some(video_list) = model.get("video_list").and_then(|v| v.as_array()) else {
-        return false;
-    };
-    for item in video_list {
-        let Some(info) = item.as_object() else {
-            continue;
-        };
-        let Some(encrypt_info) = info.get("encrypt_info").and_then(|v| v.as_object()) else {
-            continue;
-        };
-        if encrypt_info
-            .get("encrypt")
-            .and_then(|b| b.as_bool())
-            .unwrap_or(false)
-        {
-            return true;
-        }
-    }
-    false
-}
-
 fn fallback_api_url(model: &Map<String, Value>) -> String {
     let mut u = String::new();
     match model.get("fallback_api") {
@@ -601,26 +580,10 @@ fn extract_fallback_video_source(root: &Map<String, Value>) -> VideoSourceResolu
         return VideoSourceResolution::NotFound;
     };
 
+    // Reuse the shared entry decryptor: it handles both spade ciphertext and
+    // base64-wrapped plaintext URLs and derives the per-variant spade key.
     select_video_source(video_list.values(), |info| {
-        let key_seed = key_seed.as_deref()?;
-        let mut raw_url = info
-            .get("main_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        if raw_url.is_empty() {
-            raw_url = info
-                .get("backup_url_1")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-        }
-        let u = decrypt_spade_url(&raw_url, key_seed);
-        if u.is_empty() {
-            return None;
-        }
-        let spade_a = info.get("spade_a").and_then(|v| v.as_str()).unwrap_or("");
-        Some((u, derive_spade_content_key(spade_a)))
+        decrypt_variant_entry(info, key_seed.as_deref())
     })
 }
 
@@ -673,14 +636,18 @@ fn video_quality_score(info: &Map<String, Value>) -> Option<i64> {
     if codec.contains("bytevc2") {
         return None;
     }
-    let w = int64_from_any(info.get("vwidth").unwrap_or(&Value::Null));
-    let h = int64_from_any(info.get("vheight").unwrap_or(&Value::Null));
+    // Rank tiers independently so a higher bitrate can never outrank the codec
+    // preference: width > height > h264/avc1 bonus > bitrate. Each field is
+    // clamped to leave room for the next one (i64 stays far from overflow).
+    let w = int64_from_any(info.get("vwidth").unwrap_or(&Value::Null)).clamp(0, 100_000);
+    let h = int64_from_any(info.get("vheight").unwrap_or(&Value::Null)).clamp(0, 100_000);
     let mut b = int64_from_any(info.get("bitrate").unwrap_or(&Value::Null));
     if b == 0 {
         b = int64_from_any(info.get("real_bitrate").unwrap_or(&Value::Null));
     }
-    let bonus = i64::from(codec.contains("h264") || codec.contains("avc1"));
-    Some(w * 1_000_000_000 + h * 1_000_000 + b + bonus)
+    let b = b.clamp(0, 10_000_000);
+    let codec_bonus = i64::from(codec.contains("h264") || codec.contains("avc1"));
+    Some(w * 1_000_000_000_000 + h * 1_000_000_000 + codec_bonus * 100_000_000 + b)
 }
 
 fn int64_from_any(v: &Value) -> i64 {
@@ -1475,7 +1442,6 @@ fn decrypt_cenc_mp4(data: &mut [u8], content_key: &[u8]) -> Result<(), String> {
         return Err("invalid CENC content key length".to_string());
     }
     for boxes in mp4_track_boxes(data) {
-        rewrite_encrypted_sample_entries(data, &boxes);
         let senc_boxes = boxes.get(b"senc").cloned().unwrap_or_default();
         let stsz_boxes = boxes.get(b"stsz").cloned().unwrap_or_default();
         let stsc_boxes = boxes.get(b"stsc").cloned().unwrap_or_default();
@@ -1527,20 +1493,50 @@ fn decrypt_cenc_mp4(data: &mut [u8], content_key: &[u8]) -> Result<(), String> {
             }
             ctr_crypt_ranges(data, content_key, &entry.iv, &ranges)?;
         }
+        // Rewrite the sample entry only after every sample in this track has
+        // been decrypted. Rewriting first would leave a ciphertext file marked
+        // as clear when any later check bails out, defeating idempotence.
+        rewrite_encrypted_sample_entries(data, &boxes);
     }
     Ok(())
 }
 
+/// Picks the clear sample-entry type for an encrypted visual sample entry by
+/// inspecting its codec configuration child (`avcC`/`hvcC`/`hevC`). Falls back
+/// to `hvc1`, matching the historical behaviour when no config box is present.
+fn encrypted_video_entry_target(data: &[u8], b: Mp4Box) -> &'static [u8; 4] {
+    let Some(child_start) = box_children_start(&b.typ, b.off, b.header) else {
+        return b"hvc1";
+    };
+    for child in iter_boxes(data, child_start, b.off + b.size) {
+        if child.typ == *b"avcC" || child.typ == *b"avc3" {
+            return b"avc1";
+        }
+        if child.typ == *b"hvcC" || child.typ == *b"hevC" {
+            return b"hvc1";
+        }
+    }
+    b"hvc1"
+}
+
 fn rewrite_encrypted_sample_entries(data: &mut [u8], boxes: &HashMap<[u8; 4], Vec<Mp4Box>>) {
-    for (typ, replacement) in [(b"encv", b"hvc1"), (b"enca", b"mp4a")] {
-        let Some(list) = boxes.get(typ) else {
+    for typ in [*b"encv", *b"enca"] {
+        let Some(list) = boxes.get(&typ) else {
             continue;
         };
         for b in list {
+            // Choose the clear sample entry from the actual codec config box:
+            // avcC -> avc1, hvcC/hevC -> hvc1. Rewriting every `encv` to hvc1
+            // makes H.264 CENC streams undecodable after decryption.
+            let replacement: &[u8; 4] = if typ == *b"encv" {
+                encrypted_video_entry_target(data, *b)
+            } else {
+                b"mp4a"
+            };
             if b.off + 8 <= data.len() {
                 data[b.off + 4..b.off + 8].copy_from_slice(replacement);
             }
-            let Some(child_start) = box_children_start(typ, b.off, b.header) else {
+            let Some(child_start) = box_children_start(&typ, b.off, b.header) else {
                 continue;
             };
             for child in iter_boxes(data, child_start, b.off + b.size) {
@@ -2028,6 +2024,60 @@ mod spade_vectors {
         let map = root.as_object().unwrap();
         let (url, _) = expect_source(extract_fallback_video_source(map));
         assert_eq!(url, "https://example.test/h264.mp4");
+    }
+
+    #[test]
+    fn h264_wins_at_equal_quality_even_with_a_lower_bitrate() {
+        // The codec bonus must outrank bitrate: otherwise a slightly faster
+        // h265 stream silently wins and the player gets an unsupported codec.
+        let root = json!({
+            "video_info": { "data": {
+                "key_seed": "AAAA",
+                "video_list": {
+                    "video_1": {
+                        "main_url": "https://example.test/h265.mp4",
+                        "vwidth": 1080, "vheight": 1920,
+                        "bitrate": 2600000,
+                        "codec_type": "h265"
+                    },
+                    "video_2": {
+                        "main_url": "https://example.test/h264.mp4",
+                        "vwidth": 1080, "vheight": 1920,
+                        "bitrate": 2000000,
+                        "codec_type": "h264"
+                    }
+                }
+            } }
+        });
+        let map = root.as_object().unwrap();
+        let (url, _) = expect_source(extract_fallback_video_source(map));
+        assert_eq!(url, "https://example.test/h264.mp4");
+    }
+
+    #[test]
+    fn higher_resolution_still_outranks_codec() {
+        let root = json!({
+            "video_info": { "data": {
+                "key_seed": "AAAA",
+                "video_list": {
+                    "video_1": {
+                        "main_url": "https://example.test/1080-h265.mp4",
+                        "vwidth": 1080, "vheight": 1920,
+                        "bitrate": 2000000,
+                        "codec_type": "h265"
+                    },
+                    "video_2": {
+                        "main_url": "https://example.test/720-h264.mp4",
+                        "vwidth": 720, "vheight": 1280,
+                        "bitrate": 2000000,
+                        "codec_type": "h264"
+                    }
+                }
+            } }
+        });
+        let map = root.as_object().unwrap();
+        let (url, _) = expect_source(extract_fallback_video_source(map));
+        assert_eq!(url, "https://example.test/1080-h265.mp4");
     }
 }
 

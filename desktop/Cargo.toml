@@ -1,6 +1,6 @@
 [package]
-name = "fqpc"
-description = "番茄超市 edition - a single-file, no-install desktop client"
+name = "tomato-reader"
+description = "番茄阅读器 edition - a single-file, no-install desktop client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,12 +11,14 @@ publish = false
 # behaviour lives in the core, so the PC edition and the Android edition cannot
 # drift apart.
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = "2"
 
 [dependencies]
 fqapi_core = { path = "../core" }
-tauri = { version = "2", features = [] }
+tauri = "2"
 tauri-plugin-single-instance = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+# `enable_all()` needs time/net/io-util drivers; declare them here instead of
+# relying on Cargo feature unification with fqapi_core.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
 log = "0.4"
 serde_json = "1"

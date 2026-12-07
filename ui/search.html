@@ -464,11 +464,7 @@
             }
         }
 
-        const brandEl = document.querySelector(".brand");
         const themeToggleEl = document.getElementById("themeToggle");
-        // if (brandEl) {
-        //     brandEl.innerHTML = "";
-        // }
 
         function applyTheme(theme) {
             document.body.classList.toggle("dark", theme === "dark");
@@ -566,7 +562,7 @@
                 const card = document.createElement("div");
                 card.className = "card";
                 const cover = document.createElement("img");
-                cover.src = item.cover || `https://picsum.photos/240/320?random=${Math.random()}`;
+                cover.src = item.cover || "/assets/favicon.png";
                 cover.alt = item.title || "未命名作品";
                 cover.loading = "lazy";
                 cover.referrerPolicy = "no-referrer";

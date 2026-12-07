@@ -1,9 +1,9 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the single-file Windows release and stages it in dist/.
 
 .DESCRIPTION
-    Produces dist\fqpc.exe plus a SHA256SUMS manifest next to it, so a copied
+    Produces dist\tomato-reader.exe plus a SHA256SUMS manifest next to it, so a copied
     folder is the whole deliverable. The Web UI and the default configuration
     are compiled into the executable, so nothing else needs to ship.
 
@@ -22,18 +22,25 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
 Write-Host '==> building release' -ForegroundColor Cyan
-$args = @('build', '--release', '-p', 'fqpc')
-if ($Offline) { $args += '--offline' }
-& cargo @args
-if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
+$cargoArgs = @('build', '--release', '-p', 'tomato-reader')
+if ($Offline) { $cargoArgs += '--offline' }
+# cargo writes progress to stderr. Under $ErrorActionPreference = 'Stop'
+# PowerShell treats that as a terminating NativeCommandError, so relax it for
+# the child process and restore it afterwards.
+$oldPref = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& cargo @cargoArgs
+$code = $LASTEXITCODE
+$ErrorActionPreference = $oldPref
+if ($code -ne 0) { throw "cargo build failed with exit code $code" }
 
-$exe = Join-Path (Get-Location) 'target\release\fqpc.exe'
+$exe = Join-Path (Get-Location) 'target\release\tomato-reader.exe'
 if (-not (Test-Path $exe)) { throw "expected $exe to exist after a successful build" }
 
 # The crate keeps an ASCII binary name, but the shipped file carries the product
 # name: for a portable build the filename is what the user sees in Explorer and
 # on the taskbar.
-$productFile = '番茄超市.exe'
+$productFile = '番茄阅读器.exe'
 
 $dist = Join-Path (Get-Location) 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null

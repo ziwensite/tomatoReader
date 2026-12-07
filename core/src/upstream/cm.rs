@@ -33,12 +33,22 @@ pub fn gmp_to_bytes(n: &BigUint) -> Vec<u8> {
 /// stored directly), and the request AES key / IV are wiped with it.
 /// The public key is not secret, but it is kept as bytes so the whole
 /// struct can derive `ZeroizeOnDrop`.
-#[derive(Debug, Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct CM {
     private_key: Zeroizing<Vec<u8>>,
     public_key: Vec<u8>,
     aes_key: Vec<u8>,
     iv: [u8; 16],
+}
+
+impl std::fmt::Debug for CM {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CM")
+            .field("private_key_len", &self.private_key.len())
+            .field("public_key_len", &self.public_key.len())
+            .field("aes_key_len", &self.aes_key.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl CM {

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>番茄超市 · 发现</title>
+    <title>番茄阅读器 · 发现</title>
     <link rel="icon" href="./favicon.png" type="image/png">
     <link rel="stylesheet" href="./assets/css/all.min.css">
     <style>
@@ -400,7 +400,7 @@
             more.type = "button";
             more.textContent = "搜索更多";
             more.addEventListener("click", () => {
-                window.location.href = FQPC.route.search(section.title);
+                window.location.href = TomatoReader.route.search(section.title);
             });
             head.appendChild(title);
             head.appendChild(hint);
@@ -452,7 +452,7 @@
                 return node;
             }
             node.addEventListener("click", () => {
-                FQPC.track({
+                TomatoReader.track({
                     source: "番茄",
                     id: book.id,
                     tab,
@@ -460,7 +460,7 @@
                     author: book.author,
                     cover: book.cover,
                 });
-                window.location.href = FQPC.route.detail("番茄", book.id, tab);
+                window.location.href = TomatoReader.route.detail("番茄", book.id, tab);
             });
             return node;
         }
@@ -487,7 +487,7 @@
         // -------------------------------------------------------------- 书架
 
         function renderResume() {
-            const items = (window.FQPC ? FQPC.shelf.historyList() : []).slice(0, 6);
+            const items = (window.TomatoReader ? TomatoReader.shelf.historyList() : []).slice(0, 6);
             const section = document.getElementById("resumeSection");
             const list = document.getElementById("resumeList");
             list.textContent = "";
@@ -513,7 +513,7 @@
                 node.appendChild(img);
                 node.appendChild(box);
                 node.addEventListener("click", () => {
-                    window.location.href = FQPC.route.resume(entry);
+                    window.location.href = TomatoReader.route.resume(entry);
                 });
                 list.appendChild(node);
 
@@ -538,7 +538,7 @@
                 const cover = data.cover || data.thumb_url;
                 if (title) {
                     node.textContent = title;
-                    FQPC.enrich({ source: entry.source, id: entry.id, tab: entry.tab, title, cover });
+                    TomatoReader.enrich({ source: entry.source, id: entry.id, tab: entry.tab, title, cover });
                 }
             } catch (_) { /* A missing title must not break the rail. */ }
         }

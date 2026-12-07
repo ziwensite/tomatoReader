@@ -1328,19 +1328,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fqpc"
-version = "1.0.0"
-dependencies = [
- "fqapi_core",
- "log",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-single-instance",
- "tokio",
-]
-
-[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4466,6 +4453,19 @@ dependencies = [
  "futures-sink",
  "libc",
  "pin-project-lite",
+ "tokio",
+]
+
+[[package]]
+name = "tomato-reader"
+version = "1.0.0"
+dependencies = [
+ "fqapi_core",
+ "log",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-single-instance",
  "tokio",
 ]
 

@@ -46,7 +46,7 @@ pub fn ladon_expand_hash_table(md5_hex: &str) -> [u8; 288] {
     ht
 }
 
-pub fn ladon_encrypt_block(ht: &[u8; 288], block: &[u8]) -> [u8; 16] {
+pub fn ladon_encrypt_block(ht: &[u8; 288], block: &[u8; 16]) -> [u8; 16] {
     let mut data0 = 0u64;
     let mut data1 = 0u64;
     for i in 0..8 {
@@ -85,8 +85,9 @@ pub fn ladon_encrypt_raw(md5_hex: &str, data: &[u8]) -> Vec<u8> {
     input[..size].copy_from_slice(data);
 
     let mut out = Vec::with_capacity(new_size);
-    for i in 0..new_size / 16 {
-        out.extend_from_slice(&ladon_encrypt_block(&ht, &input[i * 16..i * 16 + 16]));
+    for chunk in input.chunks_exact(16) {
+        let block: &[u8; 16] = chunk.try_into().expect("16-byte chunk");
+        out.extend_from_slice(&ladon_encrypt_block(&ht, block));
     }
     out
 }

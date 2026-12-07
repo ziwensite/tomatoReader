@@ -67,7 +67,9 @@ pub async fn serve(server: Arc<Server>, port: u16) -> Result<LoopbackHandle, Str
     };
     let app = Router::new().fallback(handler).with_state(state);
     let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
+        if let Err(e) = axum::serve(listener, app).await {
+            log::error!("loopback server stopped: {e}");
+        }
     });
     Ok(LoopbackHandle {
         port: local.port(),
@@ -116,6 +118,8 @@ fn refuse(status: StatusCode, message: &str) -> Response {
         serde_json::to_vec(&json!({ "success": false, "error": message })).unwrap_or_default();
     Response::builder()
         .status(status)
+        .header(header::REFERRER_POLICY, "no-referrer")
+        .header(header::CACHE_CONTROL, "no-store")
         .header(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/json; charset=utf-8"),

@@ -58,6 +58,13 @@ pub fn argus_encrypt_enc_pb(data: &[u8], length: usize) -> Vec<u8> {
     let mut buf = vec![0u8; length];
     let n = data.len().min(length);
     buf[..n].copy_from_slice(&data[..n]);
+    // The XOR key is the first 8 bytes of the input. Guard short inputs so this
+    // public helper never panics; with fewer than 8 bytes there is no key to
+    // derive, so the padded buffer is returned as-is (reversed, as before).
+    if data.len() < 8 {
+        buf.reverse();
+        return buf;
+    }
     let xor_key = &data[..8];
     for i in 8..length {
         let src = if i < data.len() { data[i] } else { 0 };

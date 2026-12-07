@@ -180,6 +180,11 @@ fn ab_prepare_message(block: &[i64]) -> [u32; 132] {
 }
 
 pub fn rc4(plaintext: &[u8], key: &[u8]) -> Vec<u8> {
+    // An empty key makes `key[i % key.len()]` divide by zero. Treat it as an
+    // identity transform rather than panicking in this public helper.
+    if key.is_empty() {
+        return plaintext.to_vec();
+    }
     let mut s: [i32; 256] = [0; 256];
     for (i, slot) in s.iter_mut().enumerate() {
         *slot = i as i32;

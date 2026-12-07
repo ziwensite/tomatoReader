@@ -1,4 +1,4 @@
-//! 番茄超市 - the desktop shell.
+//! 番茄阅读器 - the desktop shell.
 //!
 //! This binary is deliberately thin. It owns exactly three things that cannot
 //! live inside the shared core:
@@ -31,6 +31,7 @@ const DEFAULT_PORT: u16 = 8080;
 const FALLBACK_PORTS: u16 = 8;
 
 fn main() {
+    migrate_webview_profile();
     tauri::Builder::default()
         // A second launch raises the existing window instead of starting a
         // second loopback listener and a second device pool on the same files.
@@ -45,14 +46,14 @@ fn main() {
             let runtime = runtime_root()?;
             materialize(&runtime)?;
             fqapi_core::core_log::install(&runtime);
-            log::info!("fqpc runtime dir: {}", runtime.display());
+            log::info!("tomato-reader runtime dir: {}", runtime.display());
 
             let runtime_rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .thread_name("fqapi")
                 .build()?;
             let entry = runtime_rt.block_on(boot_core(&runtime))?;
-            log::info!("fqpc core ready: {entry}");
+            log::info!("tomato-reader core ready: {entry}");
 
             // Kept alive for the process lifetime: the core's tokio tasks run on
             // this runtime, and the graceful teardown at exit borrows it.
@@ -67,7 +68,7 @@ fn main() {
                         .map_err(|e| format!("bad loopback url {entry}: {e}"))?,
                 ),
             )
-            .title("番茄超市")
+            .title("番茄阅读器")
             .inner_size(1280.0, 840.0)
             .min_inner_size(1024.0, 680.0)
             .center()
@@ -76,12 +77,13 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to build fqpc")
+        .expect("failed to build tomato-reader")
         .run(|app_handle, event| {
-            if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
-                // Retire the pool before the process goes away: the core's
-                // ownership hand-off waits for an in-flight commit, so a hard
-                // exit here could truncate the pool file it is rewriting.
+            if let tauri::RunEvent::Exit = event {
+                // Shut down on the final Exit event only. Handling ExitRequested
+                // as well would call shutdown twice (Tauri sends both), and a
+                // blocking pool commit in the ExitRequested callback stalls the
+                // event loop and makes the window look frozen.
                 if let Some(rt) = app_handle.try_state::<tokio::runtime::Runtime>() {
                     let _ = rt.block_on(fqapi_core::api::shutdown());
                 }
@@ -100,15 +102,41 @@ async fn boot_core(runtime: &Path) -> Result<String, String> {
     let filter = path_arg(runtime, "config/filter.json")?;
     let root = runtime.to_string_lossy().into_owned();
 
-    fqapi_core::api::init(
-        config.clone(),
-        pool,
-        filter,
-        root,
-        bind_port(&config),
-        String::new(),
-    )
-    .await?;
+    // Let the core bind the listener directly instead of pre-probing with a
+    // temporary TcpListener (which releases the port before init binds it).
+    // A failed init leaves no CORE installed, so retrying on the next candidate
+    // is safe and closes the TOCTOU window.
+    let configured = configured_port(&config);
+    let mut last_err = String::new();
+    let mut started = false;
+    for offset in 0..FALLBACK_PORTS {
+        let candidate = configured.saturating_add(offset);
+        match fqapi_core::api::init(
+            config.clone(),
+            pool.clone(),
+            filter.clone(),
+            root.clone(),
+            candidate,
+            String::new(),
+        )
+        .await
+        {
+            Ok(_) => {
+                started = true;
+                break;
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    if !started {
+        log::warn!(
+            "ports {}-{} are busy; falling back to an ephemeral port. Session state \
+             (reading progress, shelf, preferences) will not carry over. ({last_err})",
+            configured,
+            configured.saturating_add(FALLBACK_PORTS - 1)
+        );
+        fqapi_core::api::init(config, pool, filter, root, 0, String::new()).await?;
+    }
 
     let base = fqapi_core::api::base_url().await;
     let capability = fqapi_core::api::session_capability().await;
@@ -118,7 +146,7 @@ async fn boot_core(runtime: &Path) -> Result<String, String> {
     Ok(format!("{base}/_session/{capability}"))
 }
 
-/// Picks the loopback port to listen on.
+/// Reads the configured loopback port (8080 by default).
 ///
 /// The window loads the UI from this origin, which makes the origin part of
 /// the app's identity: a different port is a different origin, so the browser
@@ -127,55 +155,80 @@ async fn boot_core(runtime: &Path) -> Result<String, String> {
 /// therefore tried first, then a short run of neighbours, and only if all of
 /// them are taken does the OS get to choose - which costs persistence but must
 /// never cost a launch.
-fn bind_port(config_path: &str) -> u16 {
-    let configured = std::fs::read_to_string(config_path)
+fn configured_port(config_path: &str) -> u16 {
+    std::fs::read_to_string(config_path)
         .ok()
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
         .and_then(|cfg| cfg.get("port").and_then(|p| p.as_u64()))
         .and_then(|p| u16::try_from(p).ok())
         .filter(|p| *p != 0)
-        .unwrap_or(DEFAULT_PORT);
-
-    for offset in 0..FALLBACK_PORTS {
-        let candidate = configured.saturating_add(offset);
-        if is_free(candidate) {
-            return candidate;
-        }
-    }
-    log::warn!(
-        "ports {}-{} are busy; falling back to an ephemeral port. Session state \
-         (reading progress, shelf, preferences) will not carry over.",
-        configured,
-        configured + FALLBACK_PORTS - 1
-    );
-    0
-}
-
-fn is_free(port: u16) -> bool {
-    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+        .unwrap_or(DEFAULT_PORT)
 }
 
 fn path_arg(runtime: &Path, rel: &str) -> Result<String, String> {
     Ok(runtime.join(rel).to_string_lossy().into_owned())
 }
 
+/// The bundle identifier changed with the rename. Tauri keeps the WebView2
+/// profile (and therefore localStorage: shelf, prefs, reading progress) under
+/// `%LOCALAPPDATA%\<identifier>`. Move the old profile to the new location once
+/// so an in-place upgrade does not look like a fresh install.
+fn migrate_webview_profile() {
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let old = PathBuf::from(&base).join("com.fqapp.pc");
+    let new = PathBuf::from(&base).join("com.tomatoreader.pc");
+    if new.exists() || !old.is_dir() {
+        return;
+    }
+    if let Err(e) = fs::rename(&old, &new) {
+        eprintln!("could not migrate WebView2 profile {}: {e}", old.display());
+    }
+}
+
 /// Where the app keeps everything it writes.
 ///
-/// Defaults to `%LOCALAPPDATA%\fqapp-pc` so the executable itself stays a single
+/// Defaults to `%LOCALAPPDATA%\tomatoReader` so the executable itself stays a single
 /// portable file that can sit anywhere, including a read-only share. Set
-/// `FQPC_HOME` to relocate it - that is what makes a USB-stick deployment work,
+/// `TOMATOREADER_HOME` to relocate it - that is what makes a USB-stick deployment work,
 /// and it also makes "uninstall" a folder delete.
 fn runtime_root() -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("FQPC_HOME") {
+    // Accept both the new and the pre-rename environment variable. Users with a
+    // `FQPC_HOME` script from an older release must not lose their data.
+    let home = std::env::var_os("TOMATOREADER_HOME").or_else(|| std::env::var_os("FQPC_HOME"));
+    if let Some(dir) = home {
         let dir = dir.to_string_lossy().into_owned();
         if !dir.trim().is_empty() {
-            return Ok(PathBuf::from(dir));
+            let path = PathBuf::from(&dir);
+            // Resolve relative paths against the current directory so the
+            // USB-stick deployment semantics do not depend on the caller's CWD.
+            return if path.is_absolute() {
+                Ok(path)
+            } else {
+                Ok(std::env::current_dir()
+                    .map_err(|e| format!("current dir: {e}"))?
+                    .join(path))
+            };
         }
     }
-    std::env::var_os("LOCALAPPDATA")
+    let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .map(|base| base.join("fqapp-pc"))
-        .ok_or_else(|| "LOCALAPPDATA is not set and FQPC_HOME is not provided".to_string())
+        .ok_or_else(|| {
+            "LOCALAPPDATA is not set and TOMATOREADER_HOME is not provided".to_string()
+        })?;
+    let new_dir = base.join("tomatoReader");
+    // Migrate the pre-rename data directory (fqapp-pc) once, so an in-place
+    // upgrade keeps the device pool, caches and logs.
+    let old_dir = base.join("fqapp-pc");
+    if !new_dir.exists() && old_dir.is_dir() {
+        if let Err(e) = fs::rename(&old_dir, &new_dir) {
+            log::warn!("could not migrate old data dir {}: {e}", old_dir.display());
+            return Ok(old_dir);
+        }
+        log::info!("migrated old data dir to {}", new_dir.display());
+    }
+    Ok(new_dir)
 }
 
 /// Writes the embedded assets into `root` and returns how many changed.
@@ -204,7 +257,10 @@ fn materialize(root: &Path) -> Result<usize, String> {
         fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
         // Write beside the target and rename, so an interrupted launch cannot
         // leave a half-written HTML file behind.
-        let tmp = dest.with_extension("fqpc-tmp");
+        // Include a unique suffix: two files sharing a stem (e.g. pc.css and
+        // pc.js) would otherwise collide on the same `.tomato-reader-tmp` path.
+        let ext = dest.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let tmp = dest.with_extension(format!("{ext}.tomato-reader-tmp"));
         fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
         fs::rename(&tmp, &dest).map_err(|e| format!("rename {}: {e}", dest.display()))?;
         changed += 1;

@@ -35,22 +35,22 @@ $svgText = Get-Content $Svg -Raw -Encoding UTF8
 if ($svgText -notmatch 'viewBox="0 0 (\d+) (\d+)"') { throw 'cannot read viewBox' }
 $w = [int]$Matches[1]; $h = [int]$Matches[2]
 
-$profile = Join-Path $env:TEMP "fqpc-hero-$PID"
-New-Item -ItemType Directory -Path $profile -Force | Out-Null
+$chromeProfile = Join-Path $env:TEMP "tomato-reader-hero-$PID"
+New-Item -ItemType Directory -Path $chromeProfile -Force | Out-Null
 $uri = ([uri]((Resolve-Path $Svg).Path)).AbsoluteUri
 $out = Join-Path (Get-Location) $Png
 
-$shot = "$env:TEMP\fqpc-hero-$PID.png"
+$shot = "$env:TEMP\tomato-reader-hero-$PID.png"
 & $chrome --headless=new --disable-gpu --hide-scrollbars `
     --allow-file-access-from-files `
     --force-device-scale-factor=$Scale `
     --default-background-color=00000000 `
     --window-size="$w,$h" `
     --screenshot="$shot" `
-    --user-data-dir="$profile" `
+    --user-data-dir="$chromeProfile" `
     $uri 2>&1 | Out-Null
 
 if (-not (Test-Path $shot)) { throw "chrome produced no screenshot" }
 Copy-Item $shot $out -Force
-Remove-Item $shot, $profile -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $shot, $chromeProfile -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "rendered ${w}x${h} @${Scale}x -> $Png"

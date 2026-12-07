@@ -1,4 +1,4 @@
-/* 番茄超市 - desktop shell.
+/* 番茄阅读器 - desktop shell.
  *
  * Loaded after every page's own stylesheet, so equal-specificity rules here win
  * without needing `!important`. The pages were written for a phone-width
@@ -522,30 +522,12 @@ body[data-pc-shell] .title {
     transform: translateX(-50%) translateY(-6px);
 }
 
-.pc-keys {
-    position: fixed;
-    right: 18px;
-    bottom: 16px;
-    z-index: 50;
-    font-size: 11.5px;
-    color: var(--sub);
-    opacity: 0.5;
-    pointer-events: none;
-}
-
 /* ------------------------------------------------------------- reading -- */
 
-/* The reader, the audio player and the comic viewer all size their body text
- * from variables the pages already expose, so the settings slider scales them
- * without any page having to know the setting exists. */
-body[data-pc-shell] {
-    --reader-font-size: calc(20px * var(--pc-font-scale, 1));
-}
-
-body[data-pc-shell] .reader-content,
-body[data-pc-shell] .reader-body {
-    line-height: var(--pc-line-height, 1.9);
-}
+/* The reader sets --reader-font-size / --reader-line-height on the root from
+ * its own sliders; do NOT redefine them here — a body-level custom property
+ * would shadow the root value and silently break the sliders. The desktop
+ * font-scale preference is applied by pc.js straight to --reader-font-size. */
 
 @media (max-width: 860px) {
     :root {
