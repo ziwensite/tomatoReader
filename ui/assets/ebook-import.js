@@ -153,6 +153,10 @@
     async function importFile(file) {
         const name = file.name || "";
         const lower = name.toLowerCase();
+        if (/\.azw3$|\.azw$|\.mobi$/.test(lower)) {
+            if (!root.TomatoReaderAZW3) throw new Error("AZW3 解析模块未加载");
+            return await root.TomatoReaderAZW3.parseAzw3(file);
+        }
         if (/\.epub$/.test(lower)) return await parseEpub(await file.arrayBuffer());
         const text = await file.text();
         const title = name.replace(/\.[^.]+$/, "");

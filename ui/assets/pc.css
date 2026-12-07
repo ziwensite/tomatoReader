@@ -69,6 +69,21 @@ body[data-pc-shell] {
     padding-top: var(--pc-topbar);
 }
 
+/* Cross-page navigation reloads the document. A short fade-in of the content
+ * hides the white flash between pages without delaying interaction. */
+body[data-pc-shell] .wrap {
+    animation: pc-page-in 0.2s ease-out both;
+}
+
+@keyframes pc-page-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body[data-pc-shell] .wrap { animation: none; }
+}
+
 /* Immersive pages own the full window: no desktop bar is stacked over theirs,
    so the content reserves only the icon rail. */
 body[data-pc-chrome="immersive"] {
@@ -88,7 +103,7 @@ body[data-pc-chrome="immersive"] {
     background: var(--card);
     border-right: 1px solid var(--line);
     backdrop-filter: blur(18px);
-    transition: width 0.18s ease, transform 0.18s ease;
+    transition: width 0.2s ease, transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.2s ease;
 }
 
 body[data-pc-chrome="immersive"] #pc-sidebar {
@@ -107,12 +122,13 @@ body[data-pc-chrome="immersive"] #pc-sidebar .pc-nav-item {
     padding: 10px 0;
 }
 
+/* Keep the rail's gutter reserved at a constant width: toggling the body's
+ * padding made the whole page jump sideways the instant the rail slid away.
+ * The rail now overlays that gutter and only fades/translates itself. */
 body[data-pc-chrome="immersive"][data-pc-rail="off"] #pc-sidebar {
     transform: translateX(-100%);
-}
-
-body[data-pc-chrome="immersive"][data-pc-rail="off"] {
-    padding-left: 0;
+    opacity: 0;
+    pointer-events: none;
 }
 
 #pc-brand {
@@ -285,6 +301,29 @@ body[data-pc-chrome="immersive"][data-pc-chrome-bar="hidden"] #pc-topbar {
 }
 
 .pc-icon-btn:hover {
+    background: var(--pc-hover);
+    color: var(--text);
+}
+
+/* Detail pages need an explicit "back to search" affordance: a bare arrow is
+ * easy to miss when the user arrived from a long result list. */
+.pc-back-label {
+    min-height: 34px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--sub);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.pc-back-label:hover {
     background: var(--pc-hover);
     color: var(--text);
 }

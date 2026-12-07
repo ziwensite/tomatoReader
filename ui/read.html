@@ -611,10 +611,10 @@
                 </div>
             </div>
             <div class="topbar-right">
-                <button class="icon-btn" type="button" id="importBookBtn" aria-label="导入本地电子书" title="导入本地 TXT / MD / HTML / EPUB">
+                <button class="icon-btn" type="button" id="importBookBtn" aria-label="导入本地电子书" title="导入本地 TXT / MD / HTML / EPUB / AZW3 / MOBI">
                     <i class="fas fa-file-import"></i>
                 </button>
-                <input id="importBookInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub" hidden>
+                <input id="importBookInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,.azw3,.azw,.mobi" hidden>
                 <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题">
                     <i class="fas fa-moon"></i>
                 </button>
@@ -818,6 +818,7 @@
         </button>
     </div>
     <script src="/assets/storage.js"></script>
+    <script src="/assets/azw3.js"></script>
     <script src="/assets/ebook-import.js"></script>
     <script>
         const params = new URLSearchParams(window.location.search);
@@ -1701,7 +1702,7 @@
         scheduleChromeHide();
         if (!bookId) {
             // No online book supplied: this page is a local-library entry point.
-            showReaderMessage("点击顶栏的导入按钮，打开本地 TXT / MD / HTML / EPUB 电子书。");
+            showReaderMessage("点击顶栏的导入按钮，打开本地 TXT / MD / HTML / EPUB / AZW3 / MOBI 电子书。");
             bookMetaEl.textContent = "本地阅读";
             tocSummaryEl.textContent = "尚未导入书籍";
         } else {

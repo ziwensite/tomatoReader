@@ -78,26 +78,6 @@
             color: var(--text);
         }
 
-        #backBtn {
-            width: 38px;
-            min-width: 38px;
-            height: 38px;
-            min-height: 38px;
-            padding: 0;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0;
-        }
-
-        #backBtn::before {
-            content: "\f060";
-            font-family: "Font Awesome 6 Free";
-            font-weight: 900;
-            font-size: 16px;
-            line-height: 1;
-        }
-
         .detail {
             display: grid;
             grid-template-columns: 200px minmax(0, 1fr);
@@ -354,11 +334,6 @@
 </head>
 <body>
     <div class="wrap">
-        <div class="topbar">
-            <button id="backBtn" type="button" >返回搜索</button>
-            <button id="themeToggle" type="button" aria-label="切换主题"><i class="fas fa-moon"></i></button>
-        </div>
-
         <div class="detail">
             <img id="cover" alt="作品封面">
             <div>
@@ -410,7 +385,6 @@
         const bookId = params.get("book_id") || "";
         const tab = params.get("tab") || "小说";
 
-        const THEME_KEY = "novelapi_theme_v4";
         const CACHE_PREFIX = "novelapi_cache_v2:";
         const CACHE_META_KEY = CACHE_PREFIX + "meta";
         const CACHE_TTL = 1000 * 60 * 20;
@@ -595,20 +569,6 @@
             } catch {
                 clearManagedCache();
             }
-        }
-
-        function applyTheme(theme) {
-            document.body.classList.toggle("dark", theme === "dark");
-            document.getElementById("themeToggle").innerHTML = theme === "dark"
-                ? '<i class="fas fa-sun"></i>'
-                : '<i class="fas fa-moon"></i>';
-            appStorage.setItem(THEME_KEY, theme);
-        }
-
-        const backBtnEl = document.getElementById("backBtn");
-        if (backBtnEl) {
-            backBtnEl.setAttribute("aria-label", "返回搜索");
-            backBtnEl.innerHTML = '<i class="fas fa-arrow-left"></i>';
         }
 
         async function fetchJSON(url, signal) {
@@ -878,8 +838,6 @@
             location.href = `/api/download?source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(bookId)}&tab=${encodeURIComponent(tab)}`;
         }
 
-        document.getElementById("themeToggle").addEventListener("click", () => applyTheme(document.body.classList.contains("dark") ? "light" : "dark"));
-        backBtnEl.addEventListener("click", () => location.href = "/");
         document.getElementById("frontendDownloadBtn").addEventListener("click", frontendDownload);
         document.getElementById("backendDownloadBtn").addEventListener("click", backendDownload);
         document.getElementById("clearCacheBtn").addEventListener("click", clearManagedCache);
@@ -908,7 +866,6 @@
             }
         }
 
-        applyTheme(appStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light");
         cleanupLegacyCache();
         pruneCache();
         init();

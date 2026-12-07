@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>聚合搜索</title>
+    <title>番茄阅读器 · 搜索</title>
     <link rel="icon" href="./favicon.png" type="image/png">
     <link rel="stylesheet" href="./assets/css/all.min.css">
     <style>
@@ -33,100 +33,16 @@
             margin: 0;
             background: var(--bg);
             color: var(--text);
-            font-family: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+            font-family: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
         }
 
-        .wrap {
-            max-width: 1320px;
-            margin: 0 auto;
-            padding: 24px 16px 48px;
-        }
-
-        .topbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 14px;
-            padding: 10px 12px;
-            border: 1px solid var(--line);
-            border-radius: 18px;
-            background: var(--card);
-            backdrop-filter: blur(18px);
-            box-shadow: var(--shadow);
-        }
-
-        .toggle {
-            width: 38px;
-            height: 38px;
-            border: 1px solid var(--line);
-            border-radius: 12px;
-            background: transparent;
-            color: var(--text);
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 16px;
-        }
-
-        /* .brand {
-            display: none;
-        } */
-        .brand h1 {
-                font-size: 18px;
-        }
-
-        .brand p {
-            margin: 0 0 6px;
-            font-size: 20px;
-           
-        }
-
-        .search-panel {
-            background: var(--card);
-            border: 1px solid var(--line);
-            border-radius: 22px;
-            padding: 18px;
-            box-shadow: var(--shadow);
-            margin-bottom: 18px;
-            backdrop-filter: blur(18px);
-        }
-
-        .search-row {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
-            gap: 12px;
-            align-items: center;
-        }
-
-        .search-row input {
-            min-width: 0;
-            min-height: 50px;
-            border: 1px solid var(--line);
-            border-radius: 14px;
-            padding: 0 14px;
-            font: inherit;
-            background: rgba(255, 255, 255, 0.2);
-            color: var(--text);
-        }
-
-        .search-row button {
-            min-width: 132px;
-            min-height: 50px;
-            border: 1px solid transparent;
-            border-radius: 14px;
-            background: var(--primary);
-            color: #fff;
-            font: inherit;
-            font-weight: 700;
-            cursor: pointer;
-        }
+        /* The shell (pc.js) provides the top bar, navigation, theme toggle and
+         * the .wrap layout, exactly as it does on the discover page. Only
+         * search-specific styling lives here. */
 
         .groups {
             display: grid;
-            gap: 12px;
-            margin-top: 14px;
+            gap: 10px;
         }
 
         .group {
@@ -143,75 +59,59 @@
         }
 
         .chip {
-            min-height: 34px;
-            padding: 0 12px;
-            border-radius: 999px;
+            height: 32px;
+            padding: 0 14px;
             border: 1px solid var(--line);
-            background: transparent;
+            border-radius: 999px;
+            background: var(--card);
             color: var(--sub);
+            font: inherit;
+            font-size: 13.5px;
             cursor: pointer;
-            /* font: inherit; */
+            transition: background 0.14s ease, color 0.14s ease;
         }
+
+        .chip:hover { color: var(--text); }
 
         .chip.active {
-            background: rgba(47, 111, 237, 0.12);
-            border-color: rgba(47, 111, 237, 0.22);
-            color: var(--primary);
-            font-weight: 700;
+            background: var(--primary);
+            border-color: transparent;
+            color: #fff;
         }
 
-        .toolbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 10px;
-        }
-
-        .toolbar .hint {
-            color: var(--sub);
-            font-size: 13px;
-        }
-
-        .toolbar .clear-cache {
-            border: 0;
-            background: transparent;
-            color: var(--sub);
-            cursor: pointer;
-            /* font: inherit; */
-        }
-
+        /* Search results stay as wide info-dense rows (title + author + synopsis
+         * + tags), matching the discover page's "继续阅读" rows rather than its
+         * cover grid. The higher specificity overrides the shell's generic
+         * `body[data-pc-shell] .results` grid. */
+        body[data-pc-shell] .results,
         .results {
-            display: grid;
             grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-            gap: 16px;
+            gap: 12px;
         }
 
         .card {
             display: flex;
-            gap: 14px;
-            padding: 14px;
+            gap: 12px;
+            align-items: flex-start;
+            padding: 10px;
             background: var(--card);
             border: 1px solid var(--line);
-            border-radius: 20px;
-            box-shadow: var(--shadow);
+            border-radius: var(--pc-radius);
             cursor: pointer;
-            transition: transform .16s ease;
             backdrop-filter: blur(18px);
         }
 
-        .card:hover {
-            transform: translateY(-2px);
+        .card img {
+            width: 48px;
+            height: 64px;
+            flex: none;
+            object-fit: cover;
+            border-radius: 8px;
+            background: rgba(127, 127, 127, 0.14);
+            transition: transform 0.25s ease;
         }
 
-        .card img {
-            width: 104px;
-            height: 144px;
-            object-fit: cover;
-            border-radius: 14px;
-            background: #eceff4;
-            flex-shrink: 0;
-        }
+        .card:hover img { transform: scale(1.05); }
 
         .card-body {
             min-width: 0;
@@ -220,9 +120,13 @@
         }
 
         .card h3 {
-            margin: 0 0 8px;
-            font-size: 17px;
-            line-height: 1.35;
+            margin: 0 0 6px;
+            font-size: 13.5px;
+            line-height: 1.4;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
             overflow-wrap: anywhere;
             word-break: break-word;
         }
@@ -232,8 +136,8 @@
             gap: 8px;
             flex-wrap: wrap;
             color: var(--sub);
-            font-size: 12px;
-            margin-bottom: 8px;
+            font-size: 11.5px;
+            margin-bottom: 6px;
         }
 
         .meta span,
@@ -247,10 +151,10 @@
         .desc {
             margin: 0;
             color: var(--sub);
-            font-size: 13px;
-            line-height: 1.6;
+            font-size: 12px;
+            line-height: 1.5;
             display: -webkit-box;
-            -webkit-line-clamp: 4;
+            -webkit-line-clamp: 2;
             -webkit-box-orient: vertical;
             overflow: hidden;
             overflow-wrap: anywhere;
@@ -294,40 +198,9 @@
         }
 
         @media (max-width: 768px) {
-            .wrap {
-                padding: 16px 12px 32px;
-            }
-
-            .topbar {
-                gap: 12px;
-                /* align-items: flex-start; */
-                flex-wrap: wrap;
-            }
-
-            .toggle {
-                flex-shrink: 0;
-            }
-
-            .search-row input,
-            .search-row button {
-                width: 100%;
-            }
-
-            .search-row {
-                grid-template-columns: 1fr;
-            }
-
+            body[data-pc-shell] .results,
             .results {
                 grid-template-columns: 1fr;
-            }
-
-            .brand h1 {
-                font-size: 20px;
-            }
-
-            .card img {
-                width: 90px;
-                height: 126px;
             }
         }
     </style>
@@ -336,27 +209,24 @@
 </head>
 <body>
     <div class="wrap">
-        <div class="topbar">
-            <div class="brand">
-            </div>
-            <button class="toggle" id="themeToggle" type="button" aria-label="切换主题">☀</button>
-        </div>
-
-        <div class="search-panel">
-            <div class="search-row">
-                <input id="queryInput" placeholder="输入书名、作者，或直接粘贴分享链接">
-                <button id="searchBtn" type="button">搜索</button>
+        <!-- Search input lives in the shell top bar (统一搜索框). This page only
+             keeps the filters as a compact toolbar, mirroring 发现页的 chips 行. -->
+        <section class="pc-section">
+            <div class="pc-section-head">
+                <h2>搜索</h2>
+                <span class="pc-section-hint">顶部输入书名 / 作者 / 分享链接</span>
+                <button class="pc-section-action" id="clearCacheBtn" type="button">清理缓存</button>
             </div>
             <div class="groups">
                 <div class="group" id="sourceGroup"></div>
                 <div class="group" id="modeGroup"></div>
             </div>
-        </div>
+        </section>
 
-        <div class="toolbar">
-            <div class="hint">缓存已限制数量与有效期，旧缓存会自动清理。</div>
-            <button class="clear-cache" id="clearCacheBtn" type="button">清理缓存</button>
-        </div>
+        <!-- Hidden fields kept only so the shell top-bar search can drive the
+             page's own search state (tabs, paging, cache). -->
+        <input id="queryInput" type="hidden">
+        <button id="searchBtn" type="button" hidden></button>
 
         <div class="results" id="results"></div>
         <div class="status" id="statusBar"></div>
@@ -364,7 +234,6 @@
 
     <script src="/assets/storage.js"></script>
     <script>
-        const THEME_KEY = "novelapi_theme_v4";
         const CACHE_PREFIX = "novelapi_cache_v2:";
         const CACHE_META_KEY = CACHE_PREFIX + "meta";
         const CACHE_TTL = 1000 * 60 * 20;
@@ -377,6 +246,15 @@
         const pageSizeMap = { "番茄": 10 };
 
         const state = { source: "番茄", tab: "小说", query: "", page: 0, hasMore: false, loading: false };
+        // Restore filters from the URL so a Back navigation to a `?q=...&tab=...`
+        // search replays the same query in the same mode.
+        const bootParams = new URLSearchParams(window.location.search);
+        if (bootParams.get("source") && sources.includes(bootParams.get("source"))) {
+            state.source = bootParams.get("source");
+        }
+        if (bootParams.get("tab") && fanqieTabs.includes(bootParams.get("tab"))) {
+            state.tab = bootParams.get("tab");
+        }
         let searchGeneration = 0;
 
         const queryInput = document.getElementById("queryInput");
@@ -462,21 +340,6 @@
             } catch {
                 clearManagedCache();
             }
-        }
-
-        const themeToggleEl = document.getElementById("themeToggle");
-
-        function applyTheme(theme) {
-            document.body.classList.toggle("dark", theme === "dark");
-            document.getElementById("themeToggle").textContent = theme === "dark" ? "☾" : "☀";
-            appStorage.setItem(THEME_KEY, theme);
-        }
-
-        function renderThemeToggle() {
-            if (!themeToggleEl) return;
-            themeToggleEl.innerHTML = document.body.classList.contains("dark")
-                ? '<i class="fas fa-sun"></i>'
-                : '<i class="fas fa-moon"></i>';
         }
 
         function renderSourceChips() {
@@ -671,6 +534,17 @@
                 showEmpty("");
                 return;
             }
+            // Persist the query in the URL so returning from a detail page
+            // (history.back) re-runs the same search instead of showing an
+            // empty box. replaceState keeps the Back button pointing at the
+            // page the user came from.
+            if (!append) {
+                const url = new URL(window.location.href);
+                url.searchParams.set("q", query);
+                url.searchParams.set("source", state.source);
+                url.searchParams.set("tab", state.tab);
+                window.history.replaceState(null, "", url.pathname + url.search);
+            }
             const generation = ++searchGeneration;
             if (/^https?:\/\//i.test(query) && !append) {
                 statusBar.textContent = "正在识别链接…";
@@ -736,10 +610,6 @@
             }, 120);
         });
 
-        themeToggleEl.addEventListener("click", () => {
-            applyTheme(document.body.classList.contains("dark") ? "light" : "dark");
-            renderThemeToggle();
-        });
         document.getElementById("clearCacheBtn").addEventListener("click", clearManagedCache);
         searchBtn.addEventListener("click", () => runSearch(false));
         queryInput.addEventListener("keydown", event => {
@@ -749,8 +619,6 @@
             }
         });
 
-        applyTheme(appStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light");
-        renderThemeToggle();
         cleanupLegacyCache();
         pruneCache();
         renderSourceChips();

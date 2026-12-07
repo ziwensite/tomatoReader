@@ -328,30 +328,29 @@
             nav.appendChild(link);
         });
 
-        const brand = el("div");
-        brand.id = "pc-brand";
-        brand.innerHTML = `<img src="/assets/favicon.png" alt=""><span id="pc-brand-text">番茄阅读器</span>`;
-
-        const foot = el("div");
-        foot.id = "pc-side-foot";
-        foot.textContent = `v${VERSION}`;
-
         const aside = el("aside");
         aside.id = "pc-sidebar";
-        aside.appendChild(brand);
+        // No logo/wordmark here: the window title and each page's own heading
+        // already identify the app. A second brand block in the rail only eats
+        // vertical space above the navigation.
         aside.appendChild(nav);
         aside.appendChild(el("div", "pc-nav-spacer"));
-        aside.appendChild(foot);
         return aside;
     }
 
     function buildTopbar(info) {
-        const back = el("button", "pc-icon-btn", '<i class="fa-solid fa-arrow-left"></i>');
+        const isDetail = info.key === "detail";
+        const back = el("button", isDetail ? "pc-back-label" : "pc-icon-btn",
+            isDetail ? '<i class="fa-solid fa-arrow-left"></i> 返回'
+                     : '<i class="fa-solid fa-arrow-left"></i>');
         back.type = "button";
         back.title = "返回 (Alt+←)";
         back.addEventListener("click", () => {
-            if (window.history.length > 1) window.history.back();
-            else window.location.href = route.home();
+            if (window.history.length > 1) {
+                window.history.back();
+            } else {
+                window.location.href = isDetail ? route.search("") : route.home();
+            }
         });
 
         const search = el("div");
@@ -360,6 +359,12 @@
             '<input type="search" placeholder="搜索书名、作者、短剧…" aria-label="搜索">' +
             "<kbd>Ctrl K</kbd>";
         const input = search.querySelector("input");
+        // On the search page the shell field is the only search box. Pre-fill it
+        // from the URL so a Back navigation shows the query that produced the
+        // results below.
+        if (info.key === "search") {
+            input.value = new URLSearchParams(window.location.search).get("q") || "";
+        }
         input.addEventListener("keydown", (event) => {
             if (event.key !== "Enter") return;
             const query = input.value.trim();
@@ -429,24 +434,60 @@
      *  out while the pointer is still, and the page brings back its own bar
      *  when the pointer returns to the top edge. */
     function wireImmersive() {
+        // Chrome (rail + the page's own bar) follows a simple rule: appear when
+        // the pointer is near the top edge or the left rail, hide after a calm
+        // idle. The old code called reveal() on every mousemove in the hot zone,
+        // which re-dispatched chrome-reveal and reset the page's hide timer on
+        // every pixel — that is what made the bar jitter. Now state changes only
+        // when the visibility actually flips, and pointer tracking is rAF-throttled.
+        const HOT_TOP = 90;
+        const HOT_LEFT = 80;
+        const IDLE_MS = 4000;
         let timer = 0;
-        const hide = () => {
-            document.body.dataset.pcRail = "off";
+        let visible = true;
+        let queued = false;
+        let lastX = 0;
+        let lastY = 0;
+
+        const setVisible = (next) => {
+            if (next === visible) {
+                // Already in this state: only extend the idle timer, never
+                // re-notify the page (that caused the flicker).
+                if (next) {
+                    window.clearTimeout(timer);
+                    timer = window.setTimeout(() => setVisible(false), IDLE_MS);
+                }
+                return;
+            }
+            visible = next;
+            document.body.dataset.pcRail = next ? "on" : "off";
+            if (next) {
+                window.clearTimeout(timer);
+                timer = window.setTimeout(() => setVisible(false), IDLE_MS);
+                document.dispatchEvent(new CustomEvent("tomato-reader:chrome-reveal"));
+            }
         };
-        const reveal = () => {
-            document.body.dataset.pcRail = "on";
-            window.clearTimeout(timer);
-            timer = window.setTimeout(hide, 2600);
-            document.dispatchEvent(new CustomEvent("tomato-reader:chrome-reveal"));
+
+        const onPointer = () => {
+            if (queued) return;
+            queued = true;
+            window.requestAnimationFrame(() => {
+                queued = false;
+                if (lastY < HOT_TOP || lastX < HOT_LEFT) setVisible(true);
+            });
         };
-        document.addEventListener("mousemove", (event) => {
-            if (event.clientY < 90) reveal();
-        });
-        document.addEventListener("mouseleave", hide);
+
+        document.addEventListener("pointermove", (event) => {
+            lastX = event.clientX;
+            lastY = event.clientY;
+            onPointer();
+        }, { passive: true });
+        document.addEventListener("pointerleave", () => setVisible(false));
         document.addEventListener("keydown", (event) => {
-            if (event.key === "Escape") reveal();
+            if (event.key === "Escape") setVisible(true);
         }, true);
-        reveal();
+
+        setVisible(true);
     }
 
     /** Opens the page's own settings panel. The button is marked explicitly by
