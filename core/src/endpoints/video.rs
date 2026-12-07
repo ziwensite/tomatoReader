@@ -95,7 +95,7 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
         let shortplay_raw = match shortplay {
             Ok(b) if has_json(&b) => Some(b),
             Ok(b) => {
-                eprintln!(
+                log::warn!(
                     "[video] shortplay returned non-JSON/empty ({} bytes): {:?}",
                     b.len(),
                     &b[..b.len().min(200)]
@@ -103,14 +103,14 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
                 None
             }
             Err(e) => {
-                eprintln!("[video] shortplay upstream error: {e}");
+                log::warn!("[video] shortplay upstream error: {e}");
                 None
             }
         };
         let phoenix_raw = match phoenix {
             Ok(b) if has_json(&b) => Some(b),
             Ok(b) => {
-                eprintln!(
+                log::warn!(
                     "[video] phoenix returned non-JSON/empty ({} bytes): {:?}",
                     b.len(),
                     &b[..b.len().min(200)]
@@ -118,7 +118,7 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
                 None
             }
             Err(e) => {
-                eprintln!("[video] phoenix upstream error: {e}");
+                log::warn!("[video] phoenix upstream error: {e}");
                 None
             }
         };
