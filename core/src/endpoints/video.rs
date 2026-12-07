@@ -83,18 +83,54 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
             fetch_shortplay_video_model(ctx, &video_id),
             fetch_phoenix_video_model(ctx, &video_id),
         );
-        let raw = shortplay?;
-        let phoenix_raw = phoenix.ok();
-
-        let (video_url, content_key) = match resolve_video_source(ctx, &raw).await {
-            VideoSourceResolution::Found(url, key) => (url, key),
-            VideoSourceResolution::CodecRejected => {
-                return Err(ApiError::Internal("该视频暂不支持播放".to_string()));
+        // shortplay may answer with an empty body (204 / no drama data for this
+        // id). Treat empty/non-JSON responses as "no source" and fall back to
+        // phoenix instead of letting serde report a misleading EOF error.
+        let has_json = |bytes: &[u8]| -> bool {
+            !bytes.is_empty() && serde_json::from_slice::<Value>(bytes).is_ok()
+        };
+        let shortplay_raw = shortplay.ok().filter(|b| has_json(b));
+        let phoenix_raw = phoenix.ok().filter(|b| has_json(b));
+        // Prefer shortplay, but if it parsed yet yielded no playable source,
+        // fall through to phoenix. A CodecRejected from shortplay is terminal:
+        // phoenix is bytevc2-heavy and would only reject again.
+        let mut chosen: Option<(Vec<u8>, String, Vec<u8>)> = None; // (raw, url, key)
+        let mut last_not_found = false;
+        for candidate in [shortplay_raw.clone(), phoenix_raw.clone()]
+            .into_iter()
+            .flatten()
+        {
+            match resolve_video_source(ctx, &candidate).await {
+                VideoSourceResolution::Found(url, key) => {
+                    chosen = Some((candidate, url, key));
+                    break;
+                }
+                VideoSourceResolution::CodecRejected => {
+                    return Err(ApiError::Internal("该视频暂不支持播放".to_string()));
+                }
+                VideoSourceResolution::NotFound => {
+                    last_not_found = true;
+                    continue;
+                }
             }
-            VideoSourceResolution::NotFound => {
-                let data: Value = serde_json::from_slice(&raw)
-                    .map_err(|e| ApiError::Internal(format!("parse upstream json: {e}")))?;
-                return Ok(data);
+        }
+        let (raw, video_url, content_key) = match chosen {
+            Some(triple) => triple,
+            None => {
+                // Legacy clients understand raw upstream payloads. If we got a
+                // valid JSON response that we simply can't extract a stream
+                // from, pass it through unchanged (the old behaviour). Only
+                // emit an error when both upstreams were empty/malformed.
+                if last_not_found {
+                    if let Some(legacy) = shortplay_raw.as_ref().or(phoenix_raw.as_ref()) {
+                        let data: Value = serde_json::from_slice(legacy)
+                            .map_err(|e| ApiError::Internal(format!("parse upstream json: {e}")))?;
+                        return Ok(data);
+                    }
+                }
+                return Err(ApiError::Internal(
+                    "未获取到视频信息（上游返回空或格式错误）".to_string(),
+                ));
             }
         };
 
