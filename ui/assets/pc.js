@@ -30,6 +30,7 @@
         [PREFS_KEY]: "fqpc_prefs_v1",
     };
     const VERSION = "1.0.0";
+    const SEARCH_HISTORY_KEY = "tomato-reader_search_history_v1";
 
     const PAGES = {
         "/index.html": { key: "home", chrome: "app", title: "发现" },
@@ -104,6 +105,21 @@
 
     function writeJSON(key, value) {
         writeRaw(key, JSON.stringify(value));
+    }
+
+    // Recent searches: most-recent-first, capped, persisted via the same
+    // try/catch-backed storage helpers as the rest of the shell.
+    function searchHistory() {
+        const value = readJSON(SEARCH_HISTORY_KEY, []);
+        return Array.isArray(value) ? value.filter(x => typeof x === "string" && x.trim()).slice(0, 8) : [];
+    }
+
+    function rememberSearch(query) {
+        const q = String(query || "").trim();
+        if (!q) return;
+        const list = searchHistory().filter(x => x !== q);
+        list.unshift(q);
+        writeJSON(SEARCH_HISTORY_KEY, list.slice(0, 8));
     }
 
     const shelf = {
@@ -356,32 +372,76 @@
         const search = el("div");
         search.id = "pc-search";
         search.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i>' +
-            '<input type="search" placeholder="搜索书名、作者、短剧…" aria-label="搜索">' +
-            "<kbd>Ctrl K</kbd>";
+            '<input type="search" placeholder="搜索书名、作者、短剧…" aria-label="搜索" autocomplete="off">' +
+            '<kbd>Ctrl K</kbd>' +
+            '<div class="pc-search-history" id="pc-search-history" hidden></div>';
         const input = search.querySelector("input");
-        // On the search page the shell field is the only search box. Pre-fill it
-        // from the URL so a Back navigation shows the query that produced the
-        // results below.
-        if (info.key === "search") {
-            input.value = new URLSearchParams(window.location.search).get("q") || "";
-        }
-        input.addEventListener("keydown", (event) => {
-            if (event.key !== "Enter") return;
-            const query = input.value.trim();
-            if (!query) return;
+        const historyBox = search.querySelector(".pc-search-history");
+
+        const submitSearch = (query) => {
+            const q = String(query || "").trim();
+            if (!q) return;
+            rememberSearch(q);
+            historyBox.hidden = true;
             // Already on the search page: drive its own input so the page's
             // own state (tabs, paging, cache) handles the run.
             if (info.key === "search") {
                 const pageInput = document.getElementById("queryInput");
                 const button = document.getElementById("searchBtn");
                 if (pageInput && button) {
-                    pageInput.value = query;
+                    pageInput.value = q;
                     button.click();
                     return;
                 }
             }
-            window.location.href = route.search(query);
+            window.location.href = route.search(q);
+        };
+
+        const renderHistory = () => {
+            const list = searchHistory();
+            if (!list.length) { historyBox.hidden = true; return; }
+            historyBox.innerHTML = '<div class="pc-search-history-head">搜索记录<button type="button" data-clear>清空</button></div>' +
+                list.map(q => `<button type="button" data-query="${encodeURIComponent(q)}"><i class="fa-solid fa-clock-rotate-left"></i><span></span></button>`).join("");
+            // Fill labels via textContent (never innerHTML) to avoid XSS from a
+            // previously typed query.
+            historyBox.querySelectorAll("button[data-query] span").forEach((span, i) => {
+                span.textContent = list[i];
+            });
+            historyBox.hidden = false;
+        };
+
+        historyBox.addEventListener("click", (event) => {
+            const clear = event.target.closest("[data-clear]");
+            if (clear) {
+                writeRaw(SEARCH_HISTORY_KEY, "[]");
+                historyBox.hidden = true;
+                return;
+            }
+            const item = event.target.closest("button[data-query]");
+            if (item) {
+                const q = decodeURIComponent(item.getAttribute("data-query"));
+                input.value = q;
+                submitSearch(q);
+            }
         });
+
+        input.addEventListener("focus", renderHistory);
+        input.addEventListener("blur", () => {
+            // Delay so a click on a history item registers before we hide.
+            window.setTimeout(() => { historyBox.hidden = true; }, 150);
+        });
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") { historyBox.hidden = true; return; }
+            if (event.key !== "Enter") return;
+            submitSearch(input.value);
+        });
+
+        // On the search page the shell field is the only search box. Pre-fill it
+        // from the URL so a Back navigation shows the query that produced the
+        // results below.
+        if (info.key === "search") {
+            input.value = new URLSearchParams(window.location.search).get("q") || "";
+        }
 
         const themeBtn = el("button", "pc-icon-btn", '<i class="fa-solid fa-moon"></i>');
         themeBtn.type = "button";
@@ -410,6 +470,7 @@
         const immersive = info.chrome === "immersive";
         document.body.dataset.pcShell = "1";
         document.body.dataset.pcChrome = info.chrome;
+        document.body.dataset.pcPage = info.key;
         document.body.setAttribute("data-pc-chrome-bar", "shown");
 
         // The pages that ship their own bar keep it out of the way: the desktop

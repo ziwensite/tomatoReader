@@ -515,6 +515,14 @@
             transform: translate(-50%, 14px);
         }
 
+        /* Chapter navigation is the reader's primary control — keep it visible
+         * even when the rest of the chrome auto-hides. */
+        body[data-pc-page="read"] .bottom-bar {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(-50%);
+        }
+
         @media (max-width: 720px) {
             .app-shell {
                 padding: 10px;

@@ -367,7 +367,9 @@
         }
 
         async function loadDirectory() {
-            const payload = await fetchJSON(`/api/directory?book_id=${encodeURIComponent(bookId)}&source=${encodeURIComponent(source)}`);
+            // tab is required: the backend picks the series/pseries endpoint and
+            // the episode-shape transform only when tab=短剧.
+            const payload = await fetchJSON(`/api/directory?book_id=${encodeURIComponent(bookId)}&source=${encodeURIComponent(source)}&tab=${encodeURIComponent(tab)}`);
             episodes = (payload.data?.data?.chapterListWithVolume || []).flat().map(item => ({
                 id: String(item.itemId || ""),
                 title: item.title || "未命名剧集"

@@ -91,6 +91,16 @@ body[data-pc-chrome="immersive"] {
     padding-top: 0;
 }
 
+/* The text reader is a pure reading surface: no rail at all, so the page can
+ * centre its content on the full window width. */
+body[data-pc-page="read"] {
+    padding-left: 0;
+}
+
+body[data-pc-page="read"] #pc-sidebar {
+    display: none;
+}
+
 #pc-sidebar {
     position: fixed;
     inset: 0 auto 0 0;
@@ -252,6 +262,7 @@ body[data-pc-chrome="immersive"][data-pc-chrome-bar="hidden"] #pc-topbar {
 }
 
 #pc-search {
+    position: relative;
     margin-left: auto;
     display: flex;
     align-items: center;
@@ -265,6 +276,60 @@ body[data-pc-chrome="immersive"][data-pc-chrome-bar="hidden"] #pc-topbar {
     color: var(--sub);
     cursor: text;
 }
+
+.pc-search-history {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    z-index: 70;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+    backdrop-filter: blur(18px);
+}
+
+.pc-search-history[hidden] { display: none; }
+
+.pc-search-history-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 8px 6px;
+    color: var(--sub);
+    font-size: 11.5px;
+}
+
+.pc-search-history-head button {
+    border: 0;
+    background: transparent;
+    color: var(--primary);
+    font: inherit;
+    cursor: pointer;
+}
+
+.pc-search-history > button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pc-search-history > button:hover { background: var(--pc-hover); }
+.pc-search-history > button i { color: var(--sub); font-size: 12px; }
+.pc-search-history > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 #pc-search input {
     flex: 1;
