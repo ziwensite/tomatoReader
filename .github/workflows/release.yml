@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+# Build the single-file Windows client and publish it as a Release asset.
+# The shell needs no Node and no Tauri CLI: windows-latest already ships the
+# MSVC toolchain and WebView2, and Cargo.lock makes the build reproducible.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: write # required by softprops/action-gh-release on tag pushes
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+
+      - name: Build release
+        run: cargo build --release -p tomato-reader --locked
+
+      - name: Determine version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            # Manual runs build from the current commit; use the package version
+            # so the asset name stays deterministic and ASCII-only.
+            $tag = "v$( (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value )"
+          } else {
+            $tag = "${{ github.ref_name }}"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "Version tag: $tag"
+
+      - name: Stage release assets
+        id: stage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ steps.version.outputs.tag }}"
+          $asset = "tomatoReader-$tag.exe"
+          Copy-Item 'target\release\tomato-reader.exe' $asset
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllLines(
+            'SHA256SUMS',
+            @("$hash  $asset"),
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          $size = [math]::Round((Get-Item $asset).Length / 1MB, 2)
+          "asset=$asset" >> $env:GITHUB_OUTPUT
+          Write-Host "Staged $asset ($size MB)"
+          Write-Host "SHA256 $hash"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tomatoReader-${{ steps.version.outputs.tag }}
+          path: |
+            ${{ steps.stage.outputs.asset }}
+            SHA256SUMS
+          if-no-files-found: error
+
+      - name: Publish Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 番茄阅读器 ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            ${{ steps.stage.outputs.asset }}
+            SHA256SUMS
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
