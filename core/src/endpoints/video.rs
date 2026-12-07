@@ -71,21 +71,20 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
         }
 
         let stream_mode = params.get_str("mode") == "stream";
-        // 短剧 stream 仍以 shortplay 模型选流，但清晰度列表要合并两条接口：
-        // 顶档（1080p）只出现在 phoenix 模型的 `fallback_api` 列表里，而两条
-        // 接口的编码分布并不相同——shortplay 各档是 h265，phoenix 的低档是解不
-        // 了的 bytevc2（实测 2026-10-12 同一集对拍）。二选一必然少档：只信
-        // shortplay 会丢 1080P，只信 phoenix 会让低档被编码门整片丢掉。
-        // 两个请求互不依赖，并发发出，不额外占用一个往返。
-        let (raw, phoenix_raw) = if stream_mode {
-            let (shortplay, phoenix) = tokio::join!(
-                fetch_shortplay_video_model(ctx, &video_id),
-                fetch_phoenix_video_model(ctx, &video_id),
-            );
-            (shortplay?, phoenix.ok())
-        } else {
-            (fetch_phoenix_video_model(ctx, &video_id).await?, None)
-        };
+        // Both playback paths must use the same shortplay-first selection.
+        // The old non-stream branch queried only phoenix, whose variants are
+        // bytevc2 (undecodable by browsers) on many episodes — the codec gate
+        // then rejected everything and /api/content returned 500, so the
+        // desktop player never got a usable video_url. shortplay carries the
+        // h264/h265 streams browsers can actually play; phoenix is kept only
+        // to add the 1080p variant from its fallback_api list. Both requests
+        // are independent, so join! costs no extra round trip.
+        let (shortplay, phoenix) = tokio::join!(
+            fetch_shortplay_video_model(ctx, &video_id),
+            fetch_phoenix_video_model(ctx, &video_id),
+        );
+        let raw = shortplay?;
+        let phoenix_raw = phoenix.ok();
 
         let (video_url, content_key) = match resolve_video_source(ctx, &raw).await {
             VideoSourceResolution::Found(url, key) => (url, key),
