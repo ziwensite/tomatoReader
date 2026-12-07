@@ -227,7 +227,9 @@ body[data-pc-chrome="immersive"][data-pc-rail="off"] #pc-sidebar {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 0 20px 0 24px;
+    /* The sidebar (z-index 60) occupies the left var(--pc-sidebar) and would
+     * cover the back button/title if the bar started at x=0. Begin after it. */
+    padding: 0 20px 0 calc(var(--pc-sidebar) + 24px);
     background: var(--card);
     border-bottom: 1px solid var(--line);
     backdrop-filter: blur(18px);
