@@ -89,8 +89,39 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
         let has_json = |bytes: &[u8]| -> bool {
             !bytes.is_empty() && serde_json::from_slice::<Value>(bytes).is_ok()
         };
-        let shortplay_raw = shortplay.ok().filter(|b| has_json(b));
-        let phoenix_raw = phoenix.ok().filter(|b| has_json(b));
+        // Keep the real upstream errors instead of flattening everything into
+        // "empty": a 403/418, a dead device or a gzip failure all used to be
+        // swallowed by `.ok()` and reported as a misleading empty response.
+        let shortplay_raw = match shortplay {
+            Ok(b) if has_json(&b) => Some(b),
+            Ok(b) => {
+                eprintln!(
+                    "[video] shortplay returned non-JSON/empty ({} bytes): {:?}",
+                    b.len(),
+                    &b[..b.len().min(200)]
+                );
+                None
+            }
+            Err(e) => {
+                eprintln!("[video] shortplay upstream error: {e}");
+                None
+            }
+        };
+        let phoenix_raw = match phoenix {
+            Ok(b) if has_json(&b) => Some(b),
+            Ok(b) => {
+                eprintln!(
+                    "[video] phoenix returned non-JSON/empty ({} bytes): {:?}",
+                    b.len(),
+                    &b[..b.len().min(200)]
+                );
+                None
+            }
+            Err(e) => {
+                eprintln!("[video] phoenix upstream error: {e}");
+                None
+            }
+        };
         // Prefer shortplay, but if it parsed yet yielded no playable source,
         // fall through to phoenix. A CodecRejected from shortplay is terminal:
         // phoenix is bytevc2-heavy and would only reject again.
@@ -128,9 +159,20 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
                         return Ok(data);
                     }
                 }
-                return Err(ApiError::Internal(
-                    "未获取到视频信息（上游返回空或格式错误）".to_string(),
-                ));
+                let detail = format!(
+                    "shortplay={}, phoenix={}",
+                    shortplay_raw
+                        .as_ref()
+                        .map(|b| format!("{}B", b.len()))
+                        .unwrap_or_else(|| "失败".into()),
+                    phoenix_raw
+                        .as_ref()
+                        .map(|b| format!("{}B", b.len()))
+                        .unwrap_or_else(|| "失败".into()),
+                );
+                return Err(ApiError::Internal(format!(
+                    "未获取到视频信息（{detail}；详情见 rust.log）"
+                )));
             }
         };
 
