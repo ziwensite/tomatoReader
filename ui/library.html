@@ -48,7 +48,7 @@
 
         .seg button {
             height: 30px;
-            padding: 0 16px;
+            padding: 0 12px;
             border: 0;
             border-radius: 8px;
             background: transparent;
@@ -59,6 +59,55 @@
         }
 
         .seg button.active { background: var(--primary); color: #fff; }
+
+        .library-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .head-tools {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 18px;
+        }
+
+        .batch-bar {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            border: 1px solid var(--line);
+            border-radius: var(--pc-radius);
+            background: var(--card);
+        }
+
+        .batch-all { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; }
+        .batch-count { color: var(--sub); font-size: 13px; }
+        .batch-acts { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+        .batch-acts button {
+            min-height: 32px;
+            padding: 0 12px;
+            border: 1px solid var(--line);
+            border-radius: 9px;
+            background: transparent;
+            color: var(--text);
+            font: inherit;
+            font-size: 12.5px;
+            cursor: pointer;
+        }
+
+        .batch-acts button:hover { background: rgba(127, 127, 127, 0.14); }
+        .row.selected { border-color: var(--primary); background: rgba(127, 127, 127, 0.12); }
+        .row-check { flex: none; width: 18px; height: 18px; cursor: pointer; accent-color: var(--primary); }
+
+        #exportMenu.export-menu { position: fixed; top: auto; right: auto; }
 
         .list { display: flex; flex-direction: column; gap: 10px; }
 
@@ -115,31 +164,221 @@
             cursor: pointer;
         }
 
-        .icon-btn:hover { background: var(--pc-hover); color: var(--text); }
+        .icon-btn:hover { background: rgba(127, 127, 127, 0.14); color: var(--text); }
         .icon-btn.star.active { color: #e8a33d; border-color: #e8a33d; }
     </style>
     <link rel="stylesheet" href="/assets/pc.css">
     <script src="/assets/pc.js"></script>
+    <script src="/assets/storage.js"></script>
+    <script src="/assets/azw3.js"></script>
+    <script src="/assets/ebook-import.js"></script>
+    <script src="/assets/ebook.js"></script>
+    <script src="/assets/local-library.js"></script>
 </head>
 <body>
     <div class="wrap">
-        <div class="seg" id="segmented">
-            <button type="button" data-tab="history" class="active">继续阅读</button>
-            <button type="button" data-tab="favorites">我的收藏</button>
+        <div class="library-head">
+            <div class="seg" id="segmented">
+                <button type="button" data-tab="favorites" class="active">我的收藏</button>
+                <button type="button" data-tab="小说">小说</button>
+                <button type="button" data-tab="漫画">漫画</button>
+                <button type="button" data-tab="短剧">短剧</button>
+                <button type="button" data-tab="听书">听书</button>
+            </div>
+            <div class="head-tools">
+                <button type="button" class="icon-btn" id="importBtn" title="导入电子书" aria-label="导入电子书">
+                    <i class="fa-solid fa-file-import"></i>
+                </button>
+                <button type="button" class="icon-btn" id="exportBtn" title="导出选中的书" aria-label="导出">
+                    <i class="fa-solid fa-file-export"></i>
+                </button>
+                <button type="button" class="icon-btn" id="batchBtn" title="批量管理" aria-label="批量管理">
+                    <i class="fa-solid fa-list-check"></i>
+                </button>
+            </div>
+            <input id="importInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,.azw3,.azw,.mobi" hidden>
+        </div>
+
+        <div class="batch-bar" id="batchBar" hidden>
+            <label class="batch-all"><input type="checkbox" id="selectAll"> 全选</label>
+            <span class="batch-count" id="batchCount">已选 0 项</span>
+            <div class="batch-acts">
+                <button type="button" id="batchFavoriteBtn"><i class="fa-solid fa-star"></i> 收藏</button>
+                <button type="button" id="batchUnfavoriteBtn"><i class="fa-regular fa-star"></i> 取消收藏</button>
+                <button type="button" id="batchDeleteBtn"><i class="fa-solid fa-trash-can"></i> 删除</button>
+                <button type="button" id="batchDoneBtn">完成</button>
+            </div>
         </div>
         <div class="list" id="list"></div>
+    </div>
+
+    <div class="export-menu" id="exportMenu" hidden>
+        <button type="button" data-format="txt">TXT 文本</button>
+        <button type="button" data-format="epub">EPUB 电子书</button>
+        <button type="button" data-format="html">HTML 网页</button>
+        <button type="button" data-format="md">Markdown</button>
     </div>
 
     <script>
         "use strict";
 
-        let view = "history";
+        let view = "favorites";
+        let localCache = [];
+        let batchMode = false;
+        let pendingExport = null;
+        const selected = new Set();
+        const isLocalEntry = (entry) => !!(entry && (entry.local || String(entry.id || "").startsWith("local-")));
 
         const listEl = document.getElementById("list");
         const segmented = document.getElementById("segmented");
+        const batchBar = document.getElementById("batchBar");
+        const selectAll = document.getElementById("selectAll");
+        const batchCount = document.getElementById("batchCount");
+        const exportBtn = document.getElementById("exportBtn");
+        const exportMenu = document.getElementById("exportMenu");
+
+        async function refreshLocal() {
+            try {
+                localCache = (await TomatoReaderLocalLibrary.list()).map((book) => ({
+                    ...book,
+                    source: "本地",
+                    tab: "小说",
+                    local: true,
+                }));
+            } catch (_) {
+                localCache = [];
+            }
+        }
 
         function entries() {
-            return view === "history" ? TomatoReader.shelf.historyList() : TomatoReader.shelf.favoritesList();
+            if (view === "favorites") return TomatoReader.shelf.favoritesList();
+            if (view === "小说") {
+                const online = TomatoReader.shelf.historyList()
+                    .filter((entry) => (entry.tab || "小说") === view && !isLocalEntry(entry));
+                return [...localCache, ...online].sort((a, b) => (b.at || 0) - (a.at || 0));
+            }
+            return TomatoReader.shelf.historyList().filter((entry) => (entry.tab || "小说") === view);
+        }
+
+        function updateBatchUI() {
+            batchCount.textContent = `已选 ${selected.size} 项`;
+            const items = entries();
+            selectAll.checked = items.length > 0 && items.every((entry) => selected.has(entry.id));
+        }
+
+        function setBatchMode(on) {
+            batchMode = on;
+            batchBar.hidden = !on;
+            if (!on) selected.clear();
+            render();
+            updateBatchUI();
+        }
+
+        function toggleSelected(id) {
+            if (selected.has(id)) selected.delete(id);
+            else selected.add(id);
+            updateBatchUI();
+        }
+
+        function openExportMenu(anchor, targets) {
+            pendingExport = targets;
+            exportMenu.hidden = false;
+            const rect = anchor.getBoundingClientRect();
+            const menuWidth = exportMenu.offsetWidth;
+            const menuHeight = exportMenu.offsetHeight;
+
+            let left = rect.left;
+            let top = rect.bottom + 6;
+            if (left + menuWidth > window.innerWidth - 8) left = window.innerWidth - menuWidth - 8;
+            if (left < 8) left = 8;
+            if (top + menuHeight > window.innerHeight - 8) top = rect.top - menuHeight - 6;
+            if (top < 8) top = 8;
+            exportMenu.style.left = `${left}px`;
+            exportMenu.style.top = `${top}px`;
+        }
+
+        function flattenDirectory(payload, tab) {
+            if (tab === "短剧" || tab === "漫剧") {
+                const episodes = payload?.data?.data?.episodes || payload?.data?.episodes || [];
+                return episodes.map((item, i) => ({
+                    id: String(item.itemId ?? item.item_id ?? item.id ?? ""),
+                    title: item.title || `第 ${i + 1} 集`,
+                })).filter((chapter) => chapter.id);
+            }
+            const volumes = payload?.data?.data?.chapterListWithVolume || payload?.data?.chapterListWithVolume || [];
+            const chapters = [];
+            for (const volume of volumes) {
+                for (const item of (Array.isArray(volume) ? volume : volume?.chapterList || [])) {
+                    const id = String(item?.itemId ?? item?.item_id ?? item?.id ?? "");
+                    if (id) chapters.push({ id, title: item.title || "未命名章节" });
+                }
+            }
+            return chapters;
+        }
+
+        async function exportOne(book, format, notify) {
+            if (isLocalEntry(book)) {
+                const record = await TomatoReaderLocalLibrary.get(book.id);
+                if (!record || !Array.isArray(record.chapters) || !record.chapters.length) return false;
+                window.TomatoReaderBookExport.download({ title: record.title, chapters: record.chapters }, format);
+                if (notify) notify(`已导出《${record.title}》`);
+                return true;
+            }
+            const source = book.source || "番茄";
+            const tab = book.tab || "小说";
+            const query = `source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(book.id)}&tab=${encodeURIComponent(tab)}`;
+            const directoryResponse = await fetch(`/api/directory?${query}`);
+            if (!directoryResponse.ok) throw new Error("目录加载失败");
+            const chapters = flattenDirectory(await directoryResponse.json(), tab);
+            const count = await window.TomatoReaderBookExport.exportOnlineBook({
+                title: book.title || "在线电子书",
+                bookId: book.id,
+                chapters,
+                format,
+                toast: notify,
+                fetchChapter: async (chapter) => {
+                    const response = await fetch(
+                        `/api/content?${query}&item_id=${encodeURIComponent(chapter.id)}`
+                    );
+                    if (!response.ok) throw new Error("章节获取失败");
+                    const payload = await response.json();
+                    let raw = payload?.data?.content ?? payload?.data?.text ?? "";
+                    if (Array.isArray(raw)) raw = raw.join("\n");
+                    const doc = new DOMParser().parseFromString(String(raw), "text/html");
+                    return (doc.body.textContent || "")
+                        .replace(/\r/g, "")
+                        .split(/\n+/)
+                        .map(line => line.replace(/\u00a0/g, " ").trim())
+                        .filter(Boolean)
+                        .join("\n");
+                },
+            });
+            return count > 0;
+        }
+
+        async function exportEntries(items, format) {
+            if (!items.length) {
+                TomatoReader.toast("请先选择要导出的书");
+                return;
+            }
+            let ok = 0;
+            let fail = 0;
+            const failures = [];
+            for (const book of items) {
+                const label = book.title || "未命名作品";
+                try {
+                    if (await exportOne(book, format, (message) => TomatoReader.toast(message))) ok += 1;
+                    else { fail += 1; failures.push(label); }
+                } catch (error) {
+                    fail += 1;
+                    failures.push(label);
+                    TomatoReader.toast(`《${label}》导出失败：${error.message || error}`);
+                }
+                if (items.length > 1) await new Promise(resolve => setTimeout(resolve, 250));
+            }
+            TomatoReader.toast(fail
+                ? `已导出 ${ok} 本，${fail} 本失败：${failures.slice(0, 3).join("、")}${failures.length > 3 ? "…" : ""}`
+                : `已导出 ${ok} 本`);
         }
 
         function render() {
@@ -149,9 +388,9 @@
             if (!items.length) {
                 const empty = document.createElement("div");
                 empty.className = "pc-empty";
-                empty.textContent = view === "history"
-                    ? "还没有阅读记录。打开任意作品后，这里会记住进度。"
-                    : "还没有收藏。在作品详情页点击「加入收藏」即可。";
+                empty.textContent = view === "favorites"
+                    ? "还没有收藏。在作品详情页点击「加入收藏」即可。"
+                    : `还没有${view}阅读记录。打开任意${view}作品后，这里会记住进度。`;
                 listEl.appendChild(empty);
                 return;
             }
@@ -160,13 +399,31 @@
         }
 
         function renderRow(entry) {
+            const isLocal = isLocalEntry(entry);
             const row = document.createElement("div");
-            row.className = "row";
+            row.className = "row" + (selected.has(entry.id) ? " selected" : "");
+
+            if (batchMode) {
+                const check = document.createElement("input");
+                check.type = "checkbox";
+                check.className = "row-check";
+                check.checked = selected.has(entry.id);
+                check.addEventListener("click", (event) => event.stopPropagation());
+                check.addEventListener("change", () => {
+                    toggleSelected(entry.id);
+                    row.classList.toggle("selected", check.checked);
+                });
+                row.appendChild(check);
+            }
 
             const img = document.createElement("img");
             img.alt = "";
             img.referrerPolicy = "no-referrer";
-            if (entry.cover) img.src = entry.cover;
+            if (entry.cover) {
+                img.src = entry.cover;
+            } else if (isLocal && window.TomatoReaderBookImport?.defaultCover) {
+                img.src = window.TomatoReaderBookImport.defaultCover(entry.title, "本地书");
+            }
 
             const info = document.createElement("div");
             info.className = "info";
@@ -177,11 +434,24 @@
             meta.className = "meta";
             const when = new Date(entry.at || Date.now());
             const stamp = `${when.getMonth() + 1}月${when.getDate()}日 ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`;
-            meta.textContent = `${entry.tab} · ${entry.author || "未知作者"} · ${stamp}`;
+            meta.textContent = isLocal
+                ? `本地书${entry.chapters ? ` · ${entry.chapters} 章` : ""} · ${stamp}`
+                : `${entry.tab} · ${entry.author || "未知作者"} · ${stamp}`;
             info.appendChild(title);
             info.appendChild(meta);
             info.addEventListener("click", () => {
-                window.location.href = TomatoReader.route.resume(entry);
+                if (batchMode) {
+                    toggleSelected(entry.id);
+                    row.classList.toggle("selected", selected.has(entry.id));
+                    const check = row.querySelector(".row-check");
+                    if (check) check.checked = selected.has(entry.id);
+                    return;
+                }
+                if (isLocal) {
+                    window.location.href = `/read.html?local_id=${encodeURIComponent(entry.id)}`;
+                } else {
+                    window.location.href = TomatoReader.route.resume(entry);
+                }
             });
 
             const acts = document.createElement("div");
@@ -197,20 +467,41 @@
                 TomatoReader.shelf.toggleFavorite(entry);
                 render();
             });
+            acts.appendChild(star);
+
+            const oneExport = document.createElement("button");
+            oneExport.type = "button";
+            oneExport.className = "icon-btn";
+            oneExport.title = "导出这本书";
+            oneExport.innerHTML = '<i class="fa-solid fa-file-export"></i>';
+            oneExport.addEventListener("click", (event) => {
+                event.stopPropagation();
+                openExportMenu(event.currentTarget, [entry]);
+            });
+            acts.appendChild(oneExport);
 
             const remove = document.createElement("button");
             remove.type = "button";
             remove.className = "icon-btn";
-            remove.title = view === "history" ? "从记录中移除" : "移除收藏";
+            remove.title = view === "favorites" ? "移除收藏" : (isLocal ? "删除本地书" : "从记录中移除");
             remove.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
-            remove.addEventListener("click", () => {
-                if (view === "history") TomatoReader.shelf.removeFromHistory(entry);
-                else TomatoReader.shelf.toggleFavorite(entry);
-                render();
-                TomatoReader.toast("已移除");
+            remove.addEventListener("click", async () => {
+                try {
+                    if (view === "favorites") {
+                        TomatoReader.shelf.toggleFavorite(entry);
+                    } else if (isLocal) {
+                        await TomatoReaderLocalLibrary.remove(entry.id);
+                        if (TomatoReader.shelf.isFavorite(entry)) TomatoReader.shelf.toggleFavorite(entry);
+                        await refreshLocal();
+                    } else {
+                        TomatoReader.shelf.removeFromHistory(entry);
+                    }
+                    render();
+                    TomatoReader.toast("已移除");
+                } catch (error) {
+                    TomatoReader.toast(`删除失败：${error.message || error}`);
+                }
             });
-
-            acts.appendChild(star);
             acts.appendChild(remove);
 
             row.appendChild(img);
@@ -223,7 +514,7 @@
          *  carries ids but no names. Fill in whatever is still missing. */
         async function resolveMissing() {
             for (const entry of entries()) {
-                if (entry.title) continue;
+                if (entry.title || isLocalEntry(entry)) continue;
                 try {
                     const response = await fetch(
                         `/api/detail?source=${encodeURIComponent(entry.source)}&book_id=${encodeURIComponent(entry.id)}&tab=${encodeURIComponent(entry.tab)}`
@@ -257,8 +548,105 @@
             });
         });
 
-        render();
-        resolveMissing();
+        const importBtn = document.getElementById("importBtn");
+        const importInput = document.getElementById("importInput");
+        importBtn.addEventListener("click", () => importInput.click());
+        importInput.addEventListener("change", async (event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            try {
+                const book = await window.TomatoReaderBookImport.importFile(file);
+                await TomatoReaderLocalLibrary.save(book);
+                await refreshLocal();
+                view = "小说";
+                segmented.querySelectorAll("button").forEach((b) => {
+                    b.classList.toggle("active", b.dataset.tab === "小说");
+                });
+                render();
+                TomatoReader.toast(`已导入《${book.title}》`);
+            } catch (error) {
+                TomatoReader.toast(`导入失败：${error.message || error}`);
+            } finally {
+                event.target.value = "";
+            }
+        });
+
+        document.getElementById("batchBtn").addEventListener("click", () => setBatchMode(!batchMode));
+        document.getElementById("batchDoneBtn").addEventListener("click", () => setBatchMode(false));
+        selectAll.addEventListener("change", () => {
+            for (const entry of entries()) {
+                if (selectAll.checked) selected.add(entry.id);
+                else selected.delete(entry.id);
+            }
+            render();
+            updateBatchUI();
+        });
+        document.getElementById("batchFavoriteBtn").addEventListener("click", () => {
+            for (const id of selected) {
+                const entry = entries().find((item) => item.id === id);
+                if (entry && !TomatoReader.shelf.isFavorite(entry)) TomatoReader.shelf.toggleFavorite(entry);
+            }
+            TomatoReader.toast("已加入收藏");
+            render();
+            updateBatchUI();
+        });
+        document.getElementById("batchUnfavoriteBtn").addEventListener("click", () => {
+            for (const id of selected) {
+                const entry = entries().find((item) => item.id === id);
+                if (entry && TomatoReader.shelf.isFavorite(entry)) TomatoReader.shelf.toggleFavorite(entry);
+            }
+            TomatoReader.toast("已取消收藏");
+            render();
+            updateBatchUI();
+        });
+        document.getElementById("batchDeleteBtn").addEventListener("click", async () => {
+            if (!selected.size) return;
+            if (!confirm(`确定删除选中的 ${selected.size} 项？`)) return;
+            for (const id of Array.from(selected)) {
+                const entry = entries().find((item) => item.id === id);
+                if (!entry) continue;
+                try {
+                    if (isLocalEntry(entry)) {
+                        await TomatoReaderLocalLibrary.remove(entry.id);
+                        if (TomatoReader.shelf.isFavorite(entry)) TomatoReader.shelf.toggleFavorite(entry);
+                    } else {
+                        TomatoReader.shelf.removeFromHistory(entry);
+                        if (TomatoReader.shelf.isFavorite(entry)) TomatoReader.shelf.toggleFavorite(entry);
+                    }
+                } catch (_) { /* Skip failures, report at the end. */ }
+            }
+            selected.clear();
+            await refreshLocal();
+            render();
+            updateBatchUI();
+            TomatoReader.toast("已删除选中项");
+        });
+
+        exportBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            if (!exportMenu.hidden) {
+                exportMenu.hidden = true;
+                return;
+            }
+            const chosen = entries().filter((entry) => selected.has(entry.id));
+            openExportMenu(event.currentTarget, chosen.length ? chosen : null);
+        });
+        exportMenu.querySelectorAll("button").forEach((button) => {
+            button.addEventListener("click", async (event) => {
+                event.stopPropagation();
+                exportMenu.hidden = true;
+                const targets = pendingExport || entries();
+                pendingExport = null;
+                await exportEntries(targets, button.dataset.format);
+            });
+        });
+        document.addEventListener("click", () => { exportMenu.hidden = true; });
+
+        refreshLocal().then(() => {
+            render();
+            updateBatchUI();
+            resolveMissing();
+        });
     </script>
 </body>
 </html>

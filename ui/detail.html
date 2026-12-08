@@ -141,22 +141,7 @@
             margin-top: 16px;
         }
 
-        .download-group {
-            display: inline-flex;
-            gap: 6px;
-            align-items: stretch;
-        }
-
-        .format-select {
-            min-height: 42px;
-            border: 1px solid rgba(47, 111, 237, 0.25);
-            border-radius: 12px;
-            padding: 0 10px;
-            background: rgba(47, 111, 237, 0.06);
-            color: var(--primary);
-            font: inherit;
-            cursor: pointer;
-        }
+        #exportMenu.export-menu { position: fixed; top: auto; right: auto; z-index: 200; }
 
         .action-btn,
         .pager button {
@@ -180,44 +165,6 @@
         .action-btn[disabled] {
             opacity: 0.45;
             cursor: not-allowed;
-        }
-
-        .progress-box {
-            display: none;
-            margin-top: 14px;
-            padding: 12px;
-            border-radius: 14px;
-            background: rgba(99, 114, 132, 0.1);
-        }
-
-        .progress-track {
-            width: 100%;
-            height: 8px;
-            border-radius: 999px;
-            overflow: hidden;
-            background: rgba(112, 120, 134, 0.18);
-        }
-
-        .progress-bar {
-            width: 0;
-            height: 100%;
-            background: var(--primary);
-        }
-
-        .progress-text {
-            margin-top: 8px;
-            color: var(--sub);
-            font-size: 13px;
-        }
-
-        #cancelDownloadBtn {
-            min-height: 40px;
-            margin-top: 12px;
-            border: 1px solid var(--line);
-            border-radius: 12px;
-            padding: 0 16px;
-            background: transparent;
-            color: var(--text);
         }
 
         .section {
@@ -344,27 +291,13 @@
 
                 <div class="actions">
                     <button class="action-btn primary" id="startBtn" type="button" disabled>开始阅读</button>
-                    <div class="download-group">
-                        <button class="action-btn secondary" id="frontendDownloadBtn" type="button">下载全书</button>
-                        <select id="downloadFormatSelect" class="format-select" aria-label="下载格式">
-                            <option value="txt">TXT</option>
-                            <option value="epub">EPUB</option>
-                            <option value="html">HTML</option>
-                            <option value="md">Markdown</option>
-                        </select>
-                    </div>
-                    <button class="action-btn secondary" id="backendDownloadBtn" type="button">后端 TXT 下载</button>
+                    <button class="action-btn secondary" id="exportBookBtn" type="button" aria-label="导出电子书" title="导出 TXT / EPUB / HTML / Markdown">
+                        <i class="fa-solid fa-file-export"></i> 导出电子书
+                    </button>
                     <button class="action-btn secondary" id="clearCacheBtn" type="button">清理缓存</button>
                     <button class="action-btn secondary" id="favoriteBtn" type="button">加入收藏</button>
                 </div>
-
-                <div class="progress-box" id="progressBox">
-                    <div class="progress-track">
-                        <div class="progress-bar" id="progressBar"></div>
-                    </div>
-                    <div class="progress-text" id="progressText">准备下载…</div>
-                    <button id="cancelDownloadBtn" type="button">取消下载</button>
-                </div>
+                <div class="status" id="exportStatus"></div>
             </div>
         </div>
 
@@ -375,6 +308,13 @@
             </div>
             <div id="chapterList"></div>
         </div>
+    </div>
+
+    <div class="export-menu" id="exportMenu" hidden>
+        <button type="button" data-format="txt">TXT 文本</button>
+        <button type="button" data-format="epub">EPUB 电子书</button>
+        <button type="button" data-format="html">HTML 网页</button>
+        <button type="button" data-format="md">Markdown</button>
     </div>
 
     <script src="/assets/storage.js"></script>
@@ -398,9 +338,6 @@
         const tagsEl = document.getElementById("tags");
         const chapterList = document.getElementById("chapterList");
         const statusBar = document.getElementById("statusBar");
-        const progressBox = document.getElementById("progressBox");
-        const progressBar = document.getElementById("progressBar");
-        const progressText = document.getElementById("progressText");
         const favoriteBtn = document.getElementById("favoriteBtn");
 
         // Desktop shelf. The visit itself is recorded by pc.js from the URL;
@@ -486,10 +423,6 @@
             paintStart();
         }
 
-        let downloadAbort = false;
-        let downloadRunning = false;
-        let downloadController = null;
-        let downloadHideTimer = null;
         const chapterMemoryCache = new Map();
 
         function readMeta() {
@@ -752,103 +685,51 @@
             return normalizeDownloadParagraphs(content, chapterTitle);
         }
 
-        // Note: .agents/notes/implemented/bug-fix/2026-09-17-persistent-data-and-web-cancellation.md
-        async function frontendDownload() {
-            if (tab !== "\u5c0f\u8bf4") return;
-            if (downloadRunning) return;
-            const allChapters = chapterData.flatMap(item => item.chapters);
-            if (!allChapters.length) {
-                statusBar.textContent = "\u6ca1\u6709\u53ef\u4e0b\u8f7d\u7684\u7ae0\u8282";
-                return;
-            }
+        const exportBtn = document.getElementById("exportBookBtn");
+        const exportMenu = document.getElementById("exportMenu");
+        const exportStatusEl = document.getElementById("exportStatus");
+        const exportNotify = (message) => { if (exportStatusEl) exportStatusEl.textContent = message; };
 
-            downloadRunning = true;
-            const controller = new AbortController();
-            downloadController = controller;
-            document.getElementById("frontendDownloadBtn").disabled = true;
-            clearTimeout(downloadHideTimer);
-            downloadAbort = false;
-            progressBox.style.display = "block";
-            progressBar.style.width = "0%";
-            progressText.textContent = "\u6b63\u5728\u51c6\u5907\u4e0b\u8f7d...";
-
-            try {
-                const chapterOutputs = new Array(allChapters.length);
-                const concurrency = Math.min(6, allChapters.length);
-                let nextIndex = 0;
-                let finished = 0;
-                let failure = null;
-
-                async function worker() {
-                    while (nextIndex < allChapters.length) {
-                        if (downloadAbort || failure) return;
-                        const index = nextIndex;
-                        nextIndex += 1;
-                        const chapter = allChapters[index];
-                        let text;
-                        try {
-                            text = await fetchChapterText(chapter.id, chapter.title, controller.signal);
-                        } catch (error) {
-                            if (!failure) {
-                                failure = error;
-                                controller.abort();
-                            }
-                            return;
-                        }
-                        if (downloadAbort || failure) return;
-                        chapterOutputs[index] = { title: chapter.title, content: text };
-                        finished += 1;
-                        const percent = Math.floor((finished / allChapters.length) * 100);
-                        progressBar.style.width = `${percent}%`;
-                        progressText.textContent = `\u6b63\u5728\u4e0b\u8f7d\uff1a${finished} / ${allChapters.length}`;
-                    }
-                }
-
-                await Promise.all(Array.from({ length: concurrency }, () => worker()));
-                if (downloadAbort) {
-                    progressText.textContent = "\u4e0b\u8f7d\u5df2\u53d6\u6d88";
-                    progressBar.style.width = "0%";
-                    return;
-                }
-                if (failure) throw failure;
-
-                const format = document.getElementById("downloadFormatSelect")?.value || "txt";
-                const book = {
-                    title: titleEl.textContent,
-                    description: descEl.textContent,
-                    chapters: chapterOutputs.filter(Boolean)
-                };
-                window.TomatoReaderBookExport.download(book, format);
-                progressText.textContent = "\u4e0b\u8f7d\u5b8c\u6210";
-                progressBar.style.width = "100%";
-            } catch (error) {
-                progressText.textContent = error.message || "\u4e0b\u8f7d\u5931\u8d25";
-            } finally {
-                downloadController = null;
-                downloadRunning = false;
-                document.getElementById("frontendDownloadBtn").disabled = false;
-                downloadHideTimer = setTimeout(() => {
-                    progressBox.style.display = "none";
-                }, 1000);
-            }
+        function openExportMenu(anchor) {
+            if (!exportMenu.hidden) { exportMenu.hidden = true; return; }
+            exportMenu.hidden = false;
+            const rect = anchor.getBoundingClientRect();
+            const menuWidth = exportMenu.offsetWidth;
+            const menuHeight = exportMenu.offsetHeight;
+            let left = rect.left;
+            let top = rect.bottom + 6;
+            if (left + menuWidth > window.innerWidth - 8) left = window.innerWidth - menuWidth - 8;
+            if (left < 8) left = 8;
+            if (top + menuHeight > window.innerHeight - 8) top = rect.top - menuHeight - 6;
+            if (top < 8) top = 8;
+            exportMenu.style.left = `${left}px`;
+            exportMenu.style.top = `${top}px`;
         }
 
-        function backendDownload() {
-            if (tab !== "小说") return;
-            location.href = `/api/download?source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(bookId)}&tab=${encodeURIComponent(tab)}`;
-        }
-
-        document.getElementById("frontendDownloadBtn").addEventListener("click", frontendDownload);
-        document.getElementById("backendDownloadBtn").addEventListener("click", backendDownload);
-        document.getElementById("clearCacheBtn").addEventListener("click", clearManagedCache);
-        document.getElementById("cancelDownloadBtn").addEventListener("click", () => {
-            downloadAbort = true;
-            downloadController?.abort();
+        exportBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            openExportMenu(event.currentTarget);
         });
+        exportMenu.querySelectorAll("button").forEach((button) => {
+            button.addEventListener("click", async (event) => {
+                event.stopPropagation();
+                exportMenu.hidden = true;
+                await window.TomatoReaderBookExport.exportOnlineBook({
+                    title: titleEl.textContent,
+                    bookId,
+                    chapters: chapterData.flatMap(volume => volume.chapters || []),
+                    format: button.dataset.format,
+                    toast: exportNotify,
+                    fetchChapter: async (chapter) => fetchChapterText(chapter.id, chapter.title),
+                });
+            });
+        });
+        document.addEventListener("click", () => { exportMenu.hidden = true; });
+
+        document.getElementById("clearCacheBtn").addEventListener("click", clearManagedCache);
 
         if (tab !== "小说") {
-            document.getElementById("frontendDownloadBtn").disabled = true;
-            document.getElementById("backendDownloadBtn").disabled = true;
+            exportBtn.disabled = true;
         }
 
         async function init() {

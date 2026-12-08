@@ -79,6 +79,87 @@
         return text.split(/\r?\n+/).map(p => p.trim()).filter(Boolean);
     }
 
+    function sleep(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    /** Upstream chapters arrive as HTML fragments; turn them into clean
+     *  paragraphs before any exporter sees them. */
+    function toPlainText(content, title) {
+        const raw = String(content || "");
+        if (!raw) return "";
+        const doc = new DOMParser().parseFromString(raw, "text/html");
+        function collect(node) {
+            if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+            if (node.nodeType !== Node.ELEMENT_NODE) return "";
+            const tag = node.nodeName.toLowerCase();
+            if (["script", "style", "iframe", "object", "embed", "template"].includes(tag)) return "";
+            if (tag === "br") return "\n";
+            const text = Array.from(node.childNodes, collect).join("");
+            return /^(p|div|h[1-6]|li|blockquote|tr)$/.test(tag) ? `\n${text}\n` : text;
+        }
+        const paragraphs = collect(doc.body)
+            .replace(/\r/g, "")
+            .split(/\n+/)
+            .map(line => line.replace(/[\u200b-\u200d\ufeff]/g, "").replace(/\u00a0/g, " ").trim())
+            .filter(Boolean);
+        const wanted = String(title || "").replace(/\s+/g, "");
+        while (paragraphs.length) {
+            const first = paragraphs[0].replace(/\s+/g, "");
+            if (!first || !wanted || first !== wanted) break;
+            paragraphs.shift();
+        }
+        return paragraphs.join("\n");
+    }
+
+    /** Pull up to 200 chapters per request through the core's bulk full
+     *  endpoint. One request replaces hundreds of signed upstream calls, which
+     *  is what keeps large books from hitting per-chapter throttling. */
+    async function fetchBulkChapters(bookId, chapters, notify) {
+        const found = new Map();
+        if (!bookId) return found;
+        const CHUNK = 200;
+        for (let start = 0; start < chapters.length; start += CHUNK) {
+            const slice = chapters.slice(start, start + CHUNK);
+            const ids = slice.map(ch => String(ch.id || "")).filter(Boolean);
+            if (!ids.length) continue;
+            let payload = null;
+            for (let attempt = 0; attempt < 4; attempt += 1) {
+                try {
+                    const response = await fetch(
+                        `/api/v1/chapters/full?book_id=${encodeURIComponent(bookId)}&item_ids=${encodeURIComponent(ids.join(","))}`,
+                        { cache: "no-store" }
+                    );
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    payload = await response.json();
+                    if (payload && payload.code !== undefined && payload.code !== 0 && payload.code !== 200) {
+                        throw new Error(payload.message || "批量获取失败");
+                    }
+                    break;
+                } catch (_) {
+                    payload = null;
+                    if (attempt < 3) await sleep(400 * (attempt + 1));
+                }
+            }
+            if (payload) {
+                const data = payload.data || payload;
+                const infos = data.item_infos || data;
+                if (Array.isArray(infos)) {
+                    for (const item of infos) {
+                        const id = String(item?.item_id ?? item?.itemId ?? item?.id ?? "");
+                        if (id && item?.content) found.set(id, toPlainText(item.content, item.title || ""));
+                    }
+                } else if (infos && typeof infos === "object") {
+                    for (const [id, item] of Object.entries(infos)) {
+                        if (item?.content) found.set(String(id), toPlainText(item.content, item?.title || ""));
+                    }
+                }
+            }
+            notify(`正在批量获取章节 ${Math.min(start + CHUNK, chapters.length)}/${chapters.length}...`);
+        }
+        return found;
+    }
+
     function xhtmlChapter(chapter, index) {
         const paras = paragraphsOf(chapter).map(p => {
             // Preserve the plain text; escape everything so no script can run.
@@ -88,7 +169,8 @@
         return `<?xml version="1.0" encoding="UTF-8"?>\n` +
             `<!DOCTYPE html>\n` +
             `<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN">\n` +
-            `<head><title>${escapeXml(chapter.title)}</title><meta charset="utf-8"/></head>\n` +
+            `<head><title>${escapeXml(chapter.title)}</title><meta charset="utf-8"/>` +
+            `<link rel="stylesheet" type="text/css" href="style.css"/></head>\n` +
             `<body><h1>${escapeXml(chapter.title)}</h1>\n${paras}\n</body></html>`;
     }
 
@@ -187,5 +269,99 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    root.TomatoReaderBookExport = Object.freeze({ formats: FORMATS, download, safeFileName });
+    // Shared online-book export. Bulk-fetch first so a 1000-chapter book makes
+    // a handful of signed requests instead of 1000; only the gaps are retried
+    // one by one with a longer, jittered backoff.
+    async function exportOnlineBook(options) {
+        const { title, chapters: rawChapters, format, fetchChapter, toast, bookId } = options;
+        const notify = typeof toast === "function" ? toast : () => {};
+        if (!window.TomatoReaderBookExport) {
+            notify("导出模块未加载");
+            return 0;
+        }
+        if (!Array.isArray(rawChapters) || !rawChapters.length) {
+            notify("没有可导出的章节");
+            return 0;
+        }
+        const seen = new Set();
+        const chapters = rawChapters.filter(chapter => {
+            const id = String(chapter?.id || "");
+            if (!id || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+        });
+        if (!chapters.length) {
+            notify("目录中没有有效的章节 ID");
+            return 0;
+        }
+        const total = chapters.length;
+        const outputs = new Array(total);
+        const failed = [];
+        let done = 0;
+
+        const bulk = await fetchBulkChapters(bookId, chapters, notify);
+        chapters.forEach((chapter, index) => {
+            const text = bulk.get(String(chapter.id || ""));
+            if (text) {
+                outputs[index] = { title: chapter.title, content: text };
+                done += 1;
+            }
+        });
+
+        const missing = [];
+        for (let index = 0; index < total; index += 1) {
+            if (!outputs[index]) missing.push(index);
+        }
+        if (missing.length) {
+            notify(`批量获取 ${done}/${total} 章，正在补抓 ${missing.length} 章...`);
+        } else {
+            notify(`批量获取完成，共 ${done} 章`);
+        }
+
+        let next = 0;
+        async function worker() {
+            while (next < missing.length) {
+                const index = missing[next++];
+                const chapter = chapters[index];
+                let text = null;
+                for (let attempt = 0; attempt < 4; attempt += 1) {
+                    try {
+                        const normalized = toPlainText(await fetchChapter(chapter), chapter.title);
+                        if (normalized) {
+                            text = normalized;
+                            break;
+                        }
+                    } catch (_) { /* retried below */ }
+                    if (attempt < 3) await sleep(Math.min(400 * (attempt + 1), 2000));
+                }
+                if (text) outputs[index] = { title: chapter.title, content: text };
+                else failed.push(chapter.title || `第 ${index + 1} 章`);
+                done += 1;
+                if (done % 10 === 0 || done === total) {
+                    notify(`正在导出 ${done}/${total} 章${failed.length ? `（失败 ${failed.length}）` : ""}...`);
+                }
+            }
+        }
+        if (missing.length) {
+            await Promise.all(Array.from({ length: Math.min(2, missing.length) }, () => worker()));
+        }
+
+        const valid = outputs.filter(Boolean);
+        if (!valid.length) {
+            notify(`导出失败：${total} 章全部获取失败`);
+            return 0;
+        }
+        try {
+            download({ title, chapters: valid }, format);
+            notify(failed.length
+                ? `已导出 ${valid.length} 章，${failed.length} 章失败：${failed.slice(0, 5).join("、")}${failed.length > 5 ? "…" : ""}（再次导出可重试）`
+                : `导出完成，共 ${valid.length} 章`);
+            return valid.length;
+        } catch (error) {
+            notify(`导出失败：${error.message || error}`);
+            return 0;
+        }
+    }
+
+    root.TomatoReaderBookExport = Object.freeze({ formats: FORMATS, download, exportOnlineBook, safeFileName });
 })(window);

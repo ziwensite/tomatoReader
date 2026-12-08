@@ -25,6 +25,32 @@ use tauri::Manager;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_assets.rs"));
 
+/// Opens an external URL in the system default browser. Short-drama playback
+/// lives on the official H5 page (the stream itself is only obtainable by the
+/// official player SDK), so the desktop UI hands the page off instead of
+/// embedding a player that cannot resolve a stream.
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("only http(s) URLs are allowed".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| format!("open browser: {e}"))?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("open browser: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Mirrors the `port` the Android edition ships in `config.json`.
 const DEFAULT_PORT: u16 = 8080;
 /// How many consecutive ports to try before giving up on a stable origin.
@@ -42,6 +68,7 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        .invoke_handler(tauri::generate_handler![open_external])
         .setup(|app| {
             let runtime = runtime_root()?;
             materialize(&runtime)?;

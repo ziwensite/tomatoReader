@@ -29,7 +29,7 @@
         [SHELF_KEY]: "fqpc_shelf_v1",
         [PREFS_KEY]: "fqpc_prefs_v1",
     };
-    const VERSION = "1.0.0";
+    const VERSION = "1.0.1";
     const SEARCH_HISTORY_KEY = "tomato-reader_search_history_v1";
 
     const PAGES = {
@@ -220,6 +220,7 @@
                 speed: 1,
                 autoplayNext: true,
                 theme: "light",
+                sidebarCollapsed: null,
             },
             readJSON(PREFS_KEY, {})
         ),
@@ -334,6 +335,25 @@
         themeButton.innerHTML = `<i class="fa-solid fa-${dark ? "sun" : "moon"}"></i>`;
     }
 
+    function applySidebarState() {
+        const immersive = document.body.dataset.pcChrome === "immersive";
+        const saved = prefs.get("sidebarCollapsed");
+        const collapsed = saved === true || (saved == null && immersive);
+        document.body.dataset.pcSidebar = collapsed ? "collapsed" : "expanded";
+        const toggle = document.getElementById("pc-side-toggle");
+        if (toggle) {
+            toggle.title = collapsed ? "展开侧栏" : "收起侧栏";
+            toggle.innerHTML = `<i class="fa-solid fa-${collapsed ? "angles-right" : "angles-left"}"></i>` +
+                `<span class="pc-nav-label">${collapsed ? "展开" : "收起"}</span>`;
+        }
+    }
+
+    function toggleSidebar() {
+        const collapsed = document.body.dataset.pcSidebar !== "collapsed";
+        prefs.set("sidebarCollapsed", collapsed);
+        applySidebarState();
+    }
+
     function buildSidebar(info) {
         const nav = el("nav");
         NAV.forEach((item) => {
@@ -349,6 +369,12 @@
         // No logo/wordmark here: the window title and each page's own heading
         // already identify the app. A second brand block in the rail only eats
         // vertical space above the navigation.
+        const toggle = el("button", "pc-nav-item pc-side-toggle");
+        toggle.id = "pc-side-toggle";
+        toggle.type = "button";
+        toggle.title = "收起侧栏";
+        toggle.addEventListener("click", toggleSidebar);
+        aside.appendChild(toggle);
         aside.appendChild(nav);
         aside.appendChild(el("div", "pc-nav-spacer"));
         return aside;
@@ -479,76 +505,31 @@
         if (legacy && !immersive) legacy.style.display = "none";
 
         document.body.prepend(buildSidebar(info));
+        applySidebarState();
 
         // Immersive pages already own their own top bar, docked at the top of
         // the window. A second bar stacked on top of it (this one sat at
         // z-index 55 over their z-index 20) hid the very controls - reader
-        // settings, chapter list, theme - that the bar exists to offer. So on
-        // those pages the rail is the only chrome this module adds, and the
-        // page's own bar is revealed through the `tomato-reader:chrome-reveal` event.
+        // settings, chapter list, theme - that the bar exists to offer.
         if (!immersive) document.body.prepend(buildTopbar(info));
-
-        if (immersive) wireImmersive();
+        else wireImmersiveChrome();
     }
 
-    /** Reading, listening and playback should own the window: the rail fades
-     *  out while the pointer is still, and the page brings back its own bar
-     *  when the pointer returns to the top edge. */
-    function wireImmersive() {
-        // Chrome (rail + the page's own bar) follows a simple rule: appear when
-        // the pointer is near the top edge or the left rail, hide after a calm
-        // idle. The old code called reveal() on every mousemove in the hot zone,
-        // which re-dispatched chrome-reveal and reset the page's hide timer on
-        // every pixel — that is what made the bar jitter. Now state changes only
-        // when the visibility actually flips, and pointer tracking is rAF-throttled.
-        const HOT_TOP = 90;
-        const HOT_LEFT = 80;
-        const IDLE_MS = 4000;
-        let timer = 0;
-        let visible = true;
+    /** Immersive pages hide their own bar on idle; reveal it when the pointer
+     *  returns to the top edge. The sidebar itself is now manual (see
+     *  applySidebarState), so this only drives the page's own chrome. */
+    function wireImmersiveChrome() {
         let queued = false;
-        let lastX = 0;
         let lastY = 0;
-
-        const setVisible = (next) => {
-            if (next === visible) {
-                // Already in this state: only extend the idle timer, never
-                // re-notify the page (that caused the flicker).
-                if (next) {
-                    window.clearTimeout(timer);
-                    timer = window.setTimeout(() => setVisible(false), IDLE_MS);
-                }
-                return;
-            }
-            visible = next;
-            document.body.dataset.pcRail = next ? "on" : "off";
-            if (next) {
-                window.clearTimeout(timer);
-                timer = window.setTimeout(() => setVisible(false), IDLE_MS);
-                document.dispatchEvent(new CustomEvent("tomato-reader:chrome-reveal"));
-            }
-        };
-
-        const onPointer = () => {
-            if (queued) return;
+        document.addEventListener("pointermove", (event) => {
+            lastY = event.clientY;
+            if (queued || lastY >= 90) return;
             queued = true;
             window.requestAnimationFrame(() => {
                 queued = false;
-                if (lastY < HOT_TOP || lastX < HOT_LEFT) setVisible(true);
+                document.dispatchEvent(new CustomEvent("tomato-reader:chrome-reveal"));
             });
-        };
-
-        document.addEventListener("pointermove", (event) => {
-            lastX = event.clientX;
-            lastY = event.clientY;
-            onPointer();
         }, { passive: true });
-        document.addEventListener("pointerleave", () => setVisible(false));
-        document.addEventListener("keydown", (event) => {
-            if (event.key === "Escape") setVisible(true);
-        }, true);
-
-        setVisible(true);
     }
 
     /** Opens the page's own settings panel. The button is marked explicitly by

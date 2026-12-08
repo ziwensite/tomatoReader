@@ -89,8 +89,8 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
-            padding: 10px 12px;
+            gap: 10px;
+            padding: 6px 10px;
             margin-bottom: 12px;
             border: 1px solid var(--line);
             border-radius: 18px;
@@ -126,9 +126,9 @@
         }
 
         .icon-btn {
-            width: 38px;
-            height: 38px;
-            border-radius: 12px;
+            width: 32px;
+            height: 32px;
+            border-radius: 10px;
             cursor: pointer;
         }
 
@@ -247,6 +247,37 @@
             color: var(--accent);
             font-weight: 700;
         }
+
+        .export-wrap { position: relative; display: inline-flex; }
+
+        .export-menu {
+            position: absolute;
+            right: 0;
+            top: calc(100% + 8px);
+            z-index: 60;
+            min-width: 140px;
+            padding: 6px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: var(--card);
+            box-shadow: var(--shadow);
+        }
+
+        .export-menu button {
+            display: block;
+            width: 100%;
+            padding: 8px 10px;
+            border: 0;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--text);
+            font: inherit;
+            font-size: 13px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .export-menu button:hover { background: var(--pc-hover); }
 
         .reader-card {
             padding: 16px;
@@ -449,7 +480,7 @@
             bottom: 10px;
             transform: translateX(-50%);
             width: min(760px, calc(100vw - 24px));
-            padding: 10px;
+            padding: 6px 10px;
             display: grid;
             grid-template-columns: auto minmax(0, 1fr) auto;
             align-items: center;
@@ -460,10 +491,10 @@
         }
 
         .nav-btn {
-            min-height: 40px;
-            min-width: 108px;
-            padding: 0 14px;
-            border-radius: 14px;
+            min-height: 34px;
+            min-width: 96px;
+            padding: 0 12px;
+            border-radius: 11px;
             cursor: pointer;
         }
 
@@ -617,6 +648,17 @@
                     <i class="fas fa-file-import"></i>
                 </button>
                 <input id="importBookInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,.azw3,.azw,.mobi" hidden>
+                <div class="export-wrap">
+                    <button class="icon-btn" type="button" id="exportBookBtn" aria-label="导出电子书" title="导出 TXT / EPUB / HTML / Markdown">
+                        <i class="fas fa-file-export"></i>
+                    </button>
+                    <div class="export-menu" id="exportMenu" hidden>
+                        <button type="button" data-format="txt">TXT 文本</button>
+                        <button type="button" data-format="epub">EPUB 电子书</button>
+                        <button type="button" data-format="html">HTML 网页</button>
+                        <button type="button" data-format="md">Markdown</button>
+                    </div>
+                </div>
                 <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题">
                     <i class="fas fa-moon"></i>
                 </button>
@@ -630,7 +672,7 @@
         </header>
 
         <div class="layout">
-            <aside class="panel panel-left" id="tocPanel">
+            <aside class="panel panel-right" id="tocPanel">
                 <h2>章节目录</h2>
                 <p class="status" id="tocSummary">正在加载目录...</p>
                 <div class="panel-section">
@@ -822,11 +864,14 @@
     <script src="/assets/storage.js"></script>
     <script src="/assets/azw3.js"></script>
     <script src="/assets/ebook-import.js"></script>
+    <script src="/assets/ebook.js"></script>
+    <script src="/assets/local-library.js"></script>
     <script>
         const params = new URLSearchParams(window.location.search);
         const source = params.get("source") || "";
         const sourceKey = source;
         const bookId = params.get("book_id") || "";
+        const localId = params.get("local_id") || "";
         const tab = params.get("tab") || "正文";
         let itemId = params.get("item_id") || "";
 
@@ -1449,6 +1494,67 @@
             scheduleChromeHide();
         }
 
+        // ---------------------------------------------------------------- export
+        const exportBtn = document.getElementById("exportBookBtn");
+        const exportMenu = document.getElementById("exportMenu");
+
+        function exportBookTitle() {
+            if (localBook?.title) return localBook.title;
+            const entry = window.TomatoReader?.shelf?.historyList()
+                .find((item) => item.id === bookId && (item.source || "番茄") === source);
+            return entry?.title || (bookId ? `书籍-${bookId}` : "本地电子书");
+        }
+
+        async function exportBook(format) {
+            if (!window.TomatoReaderBookExport) {
+                window.TomatoReader?.toast?.("导出模块未加载");
+                return;
+            }
+            const toast = (message) => window.TomatoReader?.toast?.(message);
+            if (localBook) {
+                try {
+                    window.TomatoReaderBookExport.download({
+                        title: exportBookTitle(),
+                        chapters: localBook.chapters,
+                    }, format);
+                    toast("导出完成");
+                } catch (error) {
+                    toast(`导出失败：${error.message || error}`);
+                }
+                return;
+            }
+            if (!chapterList.length) {
+                toast("没有可导出的章节");
+                return;
+            }
+            await window.TomatoReaderBookExport.exportOnlineBook({
+                title: exportBookTitle(),
+                bookId,
+                chapters: chapterList,
+                format,
+                toast,
+                fetchChapter: async (chapter) => {
+                    const payload = await fetchJSON(
+                        `/api/content?source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(bookId)}&item_id=${encodeURIComponent(chapter.id)}&tab=${encodeURIComponent(tab)}`
+                    );
+                    const parsed = normalizeContent(payload, chapter.title);
+                    return normalizeTextParagraphs(parsed.content, chapter.title).join("\n");
+                },
+            });
+        }
+
+        exportBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            exportMenu.hidden = !exportMenu.hidden;
+        });
+        exportMenu.querySelectorAll("button").forEach((button) => {
+            button.addEventListener("click", async (event) => {
+                event.stopPropagation();
+                exportMenu.hidden = true;
+                await exportBook(button.dataset.format);
+            });
+        });
+
         function resetSettings() {
             readerSettings = { ...READER_DEFAULTS };
             currentPreset = "default";
@@ -1661,6 +1767,9 @@
                     itemId = chapterList[0].id;
                     bookMetaEl.textContent = `本地书籍 · 共 ${chapterList.length} 章`;
                     readerSourceEl.textContent = "数据源：本地文件";
+                    try {
+                        await window.TomatoReaderLocalLibrary.save(book);
+                    } catch (_) { /* Still readable this session; shelf save is best-effort. */ }
                     renderTOC();
                     await loadChapter();
                     window.TomatoReader?.toast?.(`已导入《${book.title}》`);
@@ -1691,7 +1800,10 @@
             }
         });
 
-        chromeTopbar.addEventListener("click", event => event.stopPropagation());
+        chromeTopbar.addEventListener("click", event => {
+            event.stopPropagation();
+            if (!event.target.closest(".export-wrap")) exportMenu.hidden = true;
+        });
         chromeBottomBar.addEventListener("click", event => event.stopPropagation());
         readerSurface.addEventListener("click", handleReaderChromeToggle);
         if (topbarRight && themeToggleBtn && settingsToggleBtn && tocToggleBtn) {
@@ -1702,7 +1814,26 @@
         applyReaderSettings();
         showChrome();
         scheduleChromeHide();
-        if (!bookId) {
+        if (localId) {
+            window.TomatoReaderLocalLibrary.get(localId).then((book) => {
+                if (book && book.chapters && book.chapters.length) {
+                    localBook = book;
+                    chapterList = book.chapters.map((chapter, index) => ({ id: `local-${index}`, title: chapter.title }));
+                    currentIndex = 0;
+                    itemId = chapterList[0].id;
+                    bookMetaEl.textContent = `本地书籍 · 共 ${chapterList.length} 章`;
+                    readerSourceEl.textContent = "数据源：本地书架";
+                    renderTOC();
+                    loadChapter();
+                } else {
+                    showReaderMessage("本地书不存在或已损坏，请从书架重新导入。");
+                    bookMetaEl.textContent = "本地书读取失败";
+                }
+            }).catch(() => {
+                showReaderMessage("本地书读取失败，请从书架重新导入。");
+                bookMetaEl.textContent = "本地书读取失败";
+            });
+        } else if (!bookId) {
             // No online book supplied: this page is a local-library entry point.
             showReaderMessage("点击顶栏的导入按钮，打开本地 TXT / MD / HTML / EPUB / AZW3 / MOBI 电子书。");
             bookMetaEl.textContent = "本地阅读";

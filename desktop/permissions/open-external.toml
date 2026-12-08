@@ -1,0 +1,6 @@
+"$schema" = "../gen/schemas/permissions-schema.json"
+
+[[permission]]
+identifier = "open-external"
+description = "Allow opening an external URL in the system browser."
+commands.allow = ["open_external"]

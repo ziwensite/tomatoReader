@@ -447,7 +447,11 @@ async fn handle_web_download(server: &Server, q: &Params) -> Response {
         Err(e) => return web_json(500, &web_err(500, &e)),
     };
     if web_upstream_failed(&dir_result) {
-        return web_json(500, &web_err(500, &dir_result.to_string()));
+        return Response::text(
+            200,
+            "text/plain; charset=utf-8",
+            format!("目录获取失败：{}", dir_result).into_bytes(),
+        );
     }
 
     let chapters = extract_chapter_list(&dir_result);
@@ -461,6 +465,7 @@ async fn handle_web_download(server: &Server, q: &Params) -> Response {
         if !id.is_empty() {
             let mut cp = Params::new();
             cp.set("item_ids", id.to_string());
+            cp.set("book_id", book_id.clone());
             if let Ok(content_result) = call_endpoint(server, "content", &cp).await {
                 if let Some(content_data) = as_map(&extract_upstream_data(&content_result)).cloned()
                 {

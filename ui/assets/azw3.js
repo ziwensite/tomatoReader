@@ -55,7 +55,13 @@
 
     function stripHtml(html) {
         const doc = new DOMParser().parseFromString(html, "text/html");
-        doc.querySelectorAll("script,style,mbp:pagebreak").forEach(n => n.remove());
+        // `mbp:pagebreak` is not a valid selector in an HTML document and makes
+        // querySelectorAll throw "unrecognised attribute/selector". Match by
+        // local tag name instead so MOBI/AZW3 imports do not fail here.
+        doc.querySelectorAll("script,style").forEach(n => n.remove());
+        Array.from(doc.getElementsByTagName("*"))
+            .filter(n => (n.localName || "").toLowerCase() === "pagebreak")
+            .forEach(n => n.remove());
         const blocks = [];
         doc.body.querySelectorAll("p,div,h1,h2,h3,h4,li,blockquote,br").forEach(node => {
             blocks.push(node.tagName === "BR" ? "\n" : `\n${node.textContent}\n`);
