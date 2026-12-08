@@ -9,27 +9,39 @@
     <title>听书</title>
     <style>
         :root {
-            --bg: #eef2f6;
-            --card: rgba(255, 255, 255, 0.94);
+            --bg: #eff2f6;
+            --bg-soft: #f7f9fc;
+            --card: rgba(255, 255, 255, 0.92);
+            --card-strong: #fff;
             --card-soft: rgba(255, 255, 255, 0.56);
-            --text: #1a2330;
-            --sub: #617081;
-            --line: rgba(26, 35, 48, 0.1);
+            --text: #18212f;
+            --text-soft: #5f6b7a;
+            --line: rgba(24, 33, 47, 0.1);
             --accent: #2f6fed;
             --accent-soft: rgba(47, 111, 237, 0.12);
             --shadow: 0 18px 40px rgba(18, 28, 45, 0.08);
+            --reader-bg: #fff;
+            --reader-text: #1f2937;
+            --reader-muted: #6b7280;
+            --reader-padding-x: 42px;
+            --reader-padding-y: 28px;
         }
 
         body.dark {
-            --bg: #10161d;
-            --card: rgba(21, 29, 39, 0.94);
+            --bg: #0f141b;
+            --bg-soft: #151d26;
+            --card: rgba(20, 28, 38, 0.94);
+            --card-strong: rgba(27, 36, 48, 0.98);
             --card-soft: rgba(255, 255, 255, 0.03);
-            --text: #f3f6fb;
-            --sub: #9fb0c2;
+            --text: #f4f7fb;
+            --text-soft: #a4b2c4;
             --line: rgba(255, 255, 255, 0.08);
             --accent: #84b5ff;
             --accent-soft: rgba(132, 181, 255, 0.16);
             --shadow: 0 18px 40px rgba(0, 0, 0, 0.32);
+            --reader-bg: #161d27;
+            --reader-text: #edf2f9;
+            --reader-muted: rgba(237, 242, 249, 0.72);
         }
 
         * {
@@ -38,13 +50,15 @@
 
         body {
             margin: 0;
-            background: linear-gradient(180deg, var(--bg), #f7f9fc);
+            min-height: 100vh;
+            overflow: hidden;
+            background: radial-gradient(circle at top left, rgba(47, 111, 237, 0.08), transparent 26%), linear-gradient(180deg, var(--bg), var(--bg-soft));
             color: var(--text);
             font-family: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
         }
 
         body.dark {
-            background: linear-gradient(180deg, var(--bg), #151d26);
+            background: radial-gradient(circle at top left, rgba(132, 181, 255, 0.08), transparent 26%), linear-gradient(180deg, var(--bg), var(--bg-soft));
         }
 
         button,
@@ -54,73 +68,150 @@
             font: inherit;
         }
 
-        .wrap {
-            max-width: 1180px;
-            margin: 0 auto;
-            padding: 16px 16px 20px;
+        .app-shell {
+            max-width: none;
+            margin: 0;
+            padding: 10px;
+            height: 100vh;
+            overflow: hidden;
         }
 
-        .topbar,
-        .card,
-        .panel {
+        .layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 12px;
+        }
+
+        .reader-card {
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 20px);
+            padding: 8px;
             border: 1px solid var(--line);
-            background: var(--card);
+            border-radius: 10px;
+            background: var(--reader-bg);
+            color: var(--reader-text);
             backdrop-filter: blur(18px);
             box-shadow: var(--shadow);
         }
 
-        .topbar,
-        .card {
-            border-radius: 24px;
-        }
-
-        .topbar {
+        .reader-meta {
             display: flex;
             justify-content: space-between;
-            align-items: center;
             gap: 12px;
-            padding: 10px 12px;
-            margin-bottom: 12px;
-            position: sticky;
-            top: 8px;
-            z-index: 10;
-            border-radius: 18px;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 0 2px;
+            min-height: 40px;
         }
 
-        .topbar .left,
-        .topbar .right,
-        .controls,
-        .speed-group,
-        .switches {
+        .reader-meta-left,
+        .reader-meta-right {
             display: flex;
             align-items: center;
             gap: 10px;
+            min-width: 0;
         }
 
-        .topbar .left {
-            min-width: 0;
+        .reader-meta-left {
             flex: 1 1 auto;
         }
 
-        .topbar .right {
-            flex-shrink: 0;
+        .reader-meta-right {
+            flex: 0 0 auto;
         }
 
-        .title h1 {
+        .reader-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .title-group {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .title-group h1 {
             margin: 0;
-            font-size: 17px;
+            color: var(--reader-text);
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 1.35;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
-        .title p,
+        .reader-surface {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: var(--reader-padding-y) clamp(4px, var(--reader-padding-x), var(--reader-padding-x));
+            background: transparent;
+            color: inherit;
+        }
+
+        .reader-content {
+            width: 100%;
+            max-width: none;
+            margin: 0;
+        }
+
+        .reader-footer {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 12px;
+            padding: 8px 2px 0;
+            font-size: 12px;
+            color: var(--text-soft);
+        }
+
+        #readerProgress {
+            white-space: nowrap;
+        }
+
+        #bookInfo {
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #playerStatus {
+            text-align: right;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
         .muted,
         .status,
         .setting label {
             margin: 4px 0 0;
-            color: var(--sub);
+            color: var(--text-soft);
             font-size: 13px;
         }
 
-        .icon-btn,
+        .icon-btn {
+            width: 32px;
+            height: 32px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: var(--card-strong);
+            color: var(--text);
+            cursor: pointer;
+            transition: transform .16s ease, background .16s ease, border-color .16s ease;
+        }
+
+        .icon-btn:hover {
+            transform: translateY(-1px);
+            border-color: rgba(47, 111, 237, 0.35);
+            background: var(--accent-soft);
+        }
+
         .btn,
         .chip {
             border: 1px solid var(--line);
@@ -129,16 +220,11 @@
             cursor: pointer;
         }
 
-        .icon-btn {
-            width: 38px;
-            height: 38px;
-            border-radius: 12px;
-        }
-
         .btn {
-            min-height: 40px;
-            padding: 0 14px;
-            border-radius: 14px;
+            min-height: 34px;
+            padding: 0 12px;
+            border-radius: 10px;
+            font-size: 13.5px;
         }
 
         .btn.primary {
@@ -159,14 +245,10 @@
             font-weight: 700;
         }
 
-        .card {
-            padding: 16px;
-        }
-
         .cover {
             width: min(240px, 100%);
             aspect-ratio: 1;
-            border-radius: 24px;
+            border-radius: 10px;
             object-fit: cover;
             background: #dfe6ee;
             display: block;
@@ -178,15 +260,17 @@
             text-align: center;
         }
 
-        .player h2 {
-            margin: 0 0 8px;
-            font-size: 24px;
-            line-height: 1.35;
-        }
-
         .player audio {
             width: 100%;
             margin: 14px 0 12px;
+        }
+
+        .controls,
+        .speed-group,
+        .switches {
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
 
         .controls {
@@ -196,7 +280,7 @@
         }
 
         .controls .btn {
-            min-width: 118px;
+            min-width: 100px;
         }
 
         .panel {
@@ -206,7 +290,11 @@
             z-index: 40;
             width: min(340px, calc(100vw - 32px));
             padding: 18px;
+            border: 1px solid var(--line);
             border-radius: 0;
+            background: var(--card);
+            backdrop-filter: blur(18px);
+            box-shadow: var(--shadow);
             overflow: auto;
             transform: translateX(-108%);
             transition: transform 0.2s ease;
@@ -228,7 +316,7 @@
 
         .panel h2 {
             margin: 0 0 14px;
-            font-size: 20px;
+            font-size: 18px;
         }
 
         .panel-section + .panel-section {
@@ -247,11 +335,12 @@
 
         .item {
             width: 100%;
-            padding: 12px 14px;
+            padding: 10px 12px;
             border: 1px solid transparent;
-            border-radius: 16px;
+            border-radius: 10px;
             background: transparent;
             color: var(--text);
+            font-size: 13.5px;
             text-align: left;
             cursor: pointer;
         }
@@ -259,7 +348,7 @@
         .item small {
             display: block;
             margin-top: 4px;
-            color: var(--sub);
+            color: var(--text-soft);
         }
 
         .item.active {
@@ -277,7 +366,7 @@
             min-height: 42px;
             padding: 0 12px;
             border: 1px solid var(--line);
-            border-radius: 14px;
+            border-radius: 10px;
             background: var(--card-soft);
             color: var(--text);
         }
@@ -295,7 +384,7 @@
             min-height: 52px;
             padding: 0 14px;
             border: 1px solid var(--line);
-            border-radius: 16px;
+            border-radius: 10px;
             background: var(--card-soft);
         }
 
@@ -311,23 +400,13 @@
             background: rgba(9, 14, 20, 0.46);
         }
 
-        @media (max-width: 900px) {
-            .wrap {
-                padding: 10px 10px 16px;
+        @media (max-width: 960px) {
+            .app-shell {
+                padding: 8px;
             }
 
-            .topbar {
-                position: static;
-                flex-wrap: wrap;
-                align-items: flex-start;
-            }
-
-            .card {
-                padding: 16px;
-            }
-
-            .player h2 {
-                font-size: 23px;
+            .reader-card {
+                height: calc(100vh - 16px);
             }
 
             .controls .btn {
@@ -337,16 +416,6 @@
         }
 
         @media (max-width: 560px) {
-            .topbar .right {
-                width: 100%;
-                justify-content: flex-end;
-            }
-
-            .title h1 {
-                font-size: 18px;
-                line-height: 1.35;
-            }
-
             .panel {
                 width: min(292px, calc(100vw - 20px));
                 padding: 14px;
@@ -370,7 +439,7 @@
             margin-top: 12px;
             padding: 12px 14px;
             border: 1px solid var(--line);
-            border-radius: 12px;
+            border-radius: 9px;
             background: var(--card-soft, rgba(255, 255, 255, 0.56));
             font-size: 14px;
             line-height: 1.7;
@@ -391,46 +460,54 @@
         }
 
         .tts-line .reading.pending {
-            color: var(--sub);
+            color: var(--text-soft);
         }
     </style>
     <link rel="stylesheet" href="/assets/pc.css">
     <script src="/assets/pc.js"></script>
 </head>
-<body>
+<body class="page-mode">
     <div class="overlay" id="overlay" onclick="closePanels()"></div>
-    <div class="wrap">
-        <header class="topbar">
-            <div class="left">
-                <button class="icon-btn" type="button" onclick="history.back()" aria-label="返回"><i class="fas fa-arrow-left"></i></button>
-                <div class="title">
-                    <h1 id="pageTitle">听书</h1>
-                    <p id="pageMeta">正在准备播放器...</p>
+    <div class="app-shell">
+        <div class="layout">
+            <section class="reader-card">
+                <div class="reader-meta">
+                    <div class="reader-meta-left">
+                        <button class="icon-btn" type="button" onclick="history.back()" aria-label="返回"><i class="fas fa-arrow-left"></i></button>
+                        <div class="title-group">
+                            <h1 id="chapterTitle">加载中...</h1>
+                        </div>
+                    </div>
+                    <div class="reader-meta-right">
+                        <div class="reader-actions">
+                            <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
+                            <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
+                            <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题"><i class="fas fa-moon"></i></button>
+                        </div>
+                    </div>
                 </div>
-            </div>
-            <div class="right">
-                <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题"><i class="fas fa-moon"></i></button>
-                <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
-                <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
-            </div>
-        </header>
-
-        <main class="card player">
-            <img class="cover" id="bookCover" alt="封面">
-            <h2 id="chapterTitle">加载中...</h2>
-            <p class="muted" id="bookInfo">正在读取书籍信息</p>
-            <audio id="audioPlayer" controls preload="none"></audio>
-            <div class="tts-line" id="ttsLine" hidden>
-                <span class="tag">朗读</span>
-                <span class="reading" id="ttsText"></span>
-            </div>
-            <div class="controls">
-                <button class="btn" type="button" id="prevBtn"><i class="fas fa-backward-step"></i> 上一章</button>
-                <button class="btn primary" type="button" id="playBtn"><i class="fas fa-play"></i> 播放</button>
-                <button class="btn" type="button" id="nextBtn">下一章 <i class="fas fa-forward-step"></i></button>
-            </div>
-            <p class="status" id="playerStatus">准备就绪</p>
-        </main>
+                <div class="reader-surface">
+                    <div class="reader-content player">
+                        <img class="cover" id="bookCover" alt="封面">
+                        <audio id="audioPlayer" controls preload="none"></audio>
+                        <div class="tts-line" id="ttsLine" hidden>
+                            <span class="tag">朗读</span>
+                            <span class="reading" id="ttsText"></span>
+                        </div>
+                        <div class="controls">
+                            <button class="btn" type="button" id="prevBtn"><i class="fas fa-backward-step"></i> 上一章</button>
+                            <button class="btn primary" type="button" id="playBtn"><i class="fas fa-play"></i> 播放</button>
+                            <button class="btn" type="button" id="nextBtn">下一章 <i class="fas fa-forward-step"></i></button>
+                        </div>
+                    </div>
+                </div>
+                <div class="reader-footer">
+                    <span id="readerProgress"></span>
+                    <span id="bookInfo">正在读取书籍信息</span>
+                    <span id="playerStatus">准备就绪</span>
+                </div>
+            </section>
+        </div>
     </div>
 
     <aside class="panel panel-left" id="catalogPanel">
@@ -495,9 +572,8 @@
         const rememberInput = document.getElementById("rememberInput");
         const chapterListEl = document.getElementById("chapterList");
         const chapterTitleEl = document.getElementById("chapterTitle");
-        const pageTitleEl = document.getElementById("pageTitle");
-        const pageMetaEl = document.getElementById("pageMeta");
         const bookInfoEl = document.getElementById("bookInfo");
+        const readerProgressEl = document.getElementById("readerProgress");
         const bookCoverEl = document.getElementById("bookCover");
         const catalogMetaEl = document.getElementById("catalogMeta");
         const playerStatusEl = document.getElementById("playerStatus");
@@ -721,14 +797,13 @@
             prevBtn.disabled = currentIndex <= 0;
             nextBtn.disabled = currentIndex >= chapters.length - 1;
             catalogMetaEl.textContent = `共 ${chapters.length} 章`;
+            readerProgressEl.textContent = chapters.length ? `第 ${currentIndex + 1} 章 / 共 ${chapters.length} 章` : "";
         }
 
         async function loadBookDetail() {
             try {
                 const payload = await fetchJSON(`/api/detail?book_id=${encodeURIComponent(bookId)}&source=${encodeURIComponent(source)}`);
                 const book = payload.data || {};
-                pageTitleEl.textContent = book.book_name || "听书";
-                pageMetaEl.textContent = `${source} · 听书`;
                 bookInfoEl.textContent = [book.book_name, book.author].filter(Boolean).join(" · ") || "暂无书籍信息";
                 if (book.thumb_url) bookCoverEl.src = book.thumb_url;
                 const tones = String(book.tones || "").split(",").map(v => v.trim()).filter(Boolean);
@@ -747,7 +822,7 @@
                     }
                 }
             } catch (_) {
-                pageMetaEl.textContent = `${source} · 听书`;
+                bookInfoEl.textContent = `${source || "本地"} · 听书`;
             }
         }
 

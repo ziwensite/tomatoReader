@@ -97,7 +97,7 @@ fn main() {
             )
             .title("番茄阅读器")
             .inner_size(1280.0, 840.0)
-            .min_inner_size(1024.0, 680.0)
+            .min_inner_size(760.0, 560.0)
             .center()
             .resizable(true)
             .build()?;

@@ -72,52 +72,12 @@
         }
 
         .app-shell {
-            max-width: 1380px;
-            margin: 0 auto;
-            padding: 16px;
-        }
-
-        .topbar {
-            position: fixed;
-            top: 10px;
-            left: 50%;
-            /* Match the bottom navigation bar's width so the two floating
-             * bars line up as one coherent reading chrome. */
-            width: min(760px, calc(100vw - 24px));
-            transform: translateX(-50%);
-            z-index: 20;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            padding: 6px 10px;
-            margin-bottom: 12px;
-            border: 1px solid var(--line);
-            border-radius: 18px;
-            background: var(--card);
-            backdrop-filter: blur(18px);
-            box-shadow: var(--shadow);
-            transition: opacity 0.18s ease, transform 0.18s ease;
-        }
-
-        .topbar-left,
-        .topbar-right {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .topbar-left {
-            min-width: 0;
-            flex: 1 1 auto;
-        }
-
-        .topbar-right {
-            flex-shrink: 0;
+            max-width: none;
+            margin: 0;
+            padding: 10px;
         }
 
         .icon-btn,
-        .nav-btn,
         .choice-btn {
             border: 1px solid var(--line);
             background: var(--card-strong);
@@ -133,7 +93,6 @@
         }
 
         .icon-btn:hover,
-        .nav-btn:hover,
         .choice-btn:hover {
             transform: translateY(-1px);
             border-color: rgba(47, 111, 237, 0.35);
@@ -147,7 +106,9 @@
 
         .title-group h1 {
             margin: 0;
-            font-size: 17px;
+            color: var(--reader-text);
+            font-size: 14px;
+            font-weight: 600;
             line-height: 1.35;
             white-space: nowrap;
             overflow: hidden;
@@ -157,7 +118,6 @@
         .title-group p,
         .status,
         .reader-meta,
-        .bottom-info span,
         .setting-row label {
             color: var(--text-soft);
             font-size: 13px;
@@ -174,10 +134,9 @@
         }
 
         .panel,
-        .reader-card,
-        .bottom-bar {
+        .reader-card {
             border: 1px solid var(--line);
-            border-radius: 24px;
+            border-radius: 10px;
             background: var(--card);
             backdrop-filter: blur(18px);
             box-shadow: var(--shadow);
@@ -232,7 +191,7 @@
         .toc-item {
             width: 100%;
             padding: 12px 14px;
-            border-radius: 14px;
+            border-radius: 10px;
             border: 1px solid transparent;
             background: transparent;
             color: var(--text-soft);
@@ -280,7 +239,9 @@
         .export-menu button:hover { background: var(--pc-hover); }
 
         .reader-card {
-            padding: 16px;
+            padding: 8px;
+            background: var(--reader-bg);
+            color: var(--reader-text);
         }
 
         .reader-meta {
@@ -288,16 +249,67 @@
             justify-content: space-between;
             gap: 12px;
             align-items: center;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
+            padding: 0 2px;
+            min-height: 40px;
+        }
+
+        .reader-meta-left,
+        .reader-meta-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .reader-meta-left {
+            flex: 1 1 auto;
+            transition: opacity .18s ease, transform .18s ease;
+        }
+
+        .reader-meta-right {
+            flex: 0 0 auto;
+        }
+
+        .reader-footer {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 12px;
+            padding: 8px 2px 0;
+            font-size: 12px;
+            color: var(--text-soft);
+        }
+
+        #bookInfo {
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #pageIndicator {
+            text-align: right;
+        }
+
+        .reader-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: opacity .18s ease, transform .18s ease;
+        }
+
+        body.chrome-hidden .reader-actions,
+        body.chrome-hidden .reader-meta-left {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(-6px);
         }
 
         .reader-surface {
             min-height: calc(100vh - 190px);
-            padding: var(--reader-padding-y) clamp(16px, var(--reader-padding-x), var(--reader-padding-x));
-            border-radius: 18px;
-            background: var(--reader-bg);
-            color: var(--reader-text);
-            transition: background-color .2s ease, color .2s ease;
+            padding: var(--reader-padding-y) clamp(4px, var(--reader-padding-x), var(--reader-padding-x));
+            background: transparent;
+            color: inherit;
         }
 
         .reader-surface.is-loading,
@@ -309,8 +321,8 @@
         }
 
         .reader-content {
-            width: min(100%, var(--reader-width, 720px));
-            margin: 0 auto;
+            width: 100%;
+            margin: 0;
             font-size: var(--reader-font-size, 20px);
             line-height: var(--reader-line-height, 1.9);
             color: var(--reader-text);
@@ -363,6 +375,68 @@
             font-size: 15px;
         }
 
+        /* Page mode: CSS columns turn the chapter into horizontal pages. */
+        body.page-mode {
+            overflow: hidden;
+        }
+
+        body.page-mode .app-shell {
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        body.page-mode .reader-card {
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 20px);
+        }
+
+        body.page-mode .reader-surface {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            margin: 0;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            transition: opacity .14s ease;
+        }
+
+        body.page-mode .reader-surface.is-turning {
+            opacity: .62;
+        }
+
+        .setting-row[hidden] {
+            display: none;
+        }
+
+        body.page-mode .reader-surface::-webkit-scrollbar {
+            display: none;
+        }
+
+        body.page-mode .reader-content {
+            width: auto;
+            max-width: none;
+            margin: 0;
+            height: 100%;
+            column-width: var(--page-width, 720px);
+            column-gap: 48px;
+        }
+
+        body.page-mode .reader-content p,
+        body.page-mode .reader-content .reader-text-block,
+        body.page-mode .reader-content img,
+        body.page-mode .reader-content figure {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        body.page-mode .reader-content img {
+            max-height: calc(100vh - 220px);
+            object-fit: contain;
+        }
+
         .settings-grid {
             display: grid;
             gap: 16px;
@@ -401,7 +475,7 @@
             gap: 8px;
             padding: 12px;
             border: 1px solid var(--line);
-            border-radius: 16px;
+            border-radius: 10px;
             background: rgba(255, 255, 255, 0.28);
         }
 
@@ -419,7 +493,7 @@
             min-height: 44px;
             padding: 6px;
             border: 1px solid var(--line);
-            border-radius: 12px;
+            border-radius: 9px;
             background: transparent;
             cursor: pointer;
         }
@@ -453,7 +527,7 @@
 
         .choice-btn {
             padding: 9px 12px;
-            border-radius: 12px;
+            border-radius: 9px;
             cursor: pointer;
         }
 
@@ -467,61 +541,11 @@
         .secondary-btn {
             min-height: 42px;
             padding: 0 14px;
-            border-radius: 14px;
+            border-radius: 10px;
             border: 1px solid var(--line);
             background: transparent;
             color: var(--text-soft);
             cursor: pointer;
-        }
-
-        .bottom-bar {
-            position: fixed;
-            left: 50%;
-            bottom: 10px;
-            transform: translateX(-50%);
-            width: min(760px, calc(100vw - 24px));
-            padding: 6px 10px;
-            display: grid;
-            grid-template-columns: auto minmax(0, 1fr) auto;
-            align-items: center;
-            gap: 10px;
-            z-index: 25;
-            border-radius: 18px;
-            transition: opacity 0.18s ease, transform 0.18s ease;
-        }
-
-        .nav-btn {
-            min-height: 34px;
-            min-width: 96px;
-            padding: 0 12px;
-            border-radius: 11px;
-            cursor: pointer;
-        }
-
-        .nav-btn.primary {
-            border-color: transparent;
-            background: var(--accent);
-            color: #fff;
-        }
-
-        .nav-btn:disabled {
-            opacity: 0.45;
-            cursor: not-allowed;
-            transform: none;
-        }
-
-        .bottom-info {
-            min-width: 0;
-            text-align: center;
-        }
-
-        .bottom-info strong {
-            display: block;
-            font-size: 13px;
-            color: var(--text);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
         }
 
         .overlay {
@@ -536,58 +560,30 @@
             background: rgba(9, 14, 20, 0.46);
         }
 
-        body.chrome-hidden .topbar {
-            opacity: 0;
-            pointer-events: none;
-            transform: translate(-50%, -14px);
-        }
-
-        body.chrome-hidden .bottom-bar {
-            opacity: 0;
-            pointer-events: none;
-            transform: translate(-50%, 14px);
-        }
-
         @media (max-width: 720px) {
             .app-shell {
-                padding: 10px;
-            }
-
-            .topbar {
-                top: 8px;
-                width: calc(100vw - 16px);
-                padding: 12px;
-                margin-bottom: 10px;
-                border-radius: 16px;
-                flex-wrap: wrap;
-                align-items: flex-start;
+                padding: 8px;
             }
 
             .reader-card {
-                padding: 12px;
-                border-radius: 16px;
+                padding: 6px;
+                border-radius: 10px;
             }
 
             .reader-surface {
                 min-height: auto;
-                padding: 18px 12px 22px;
-                border-radius: 16px;
+                padding: 10px 4px 12px;
+                border-radius: 10px;
             }
 
             .reader-meta {
                 align-items: flex-start;
-                flex-direction: column;
+                flex-wrap: wrap;
             }
 
-            .bottom-bar {
-                width: calc(100vw - 16px);
-                padding: 10px;
-                border-radius: 18px;
-            }
-
-            .nav-btn {
-                min-width: 0;
-                padding: 0 14px;
+            .reader-meta-right {
+                width: 100%;
+                justify-content: space-between;
             }
 
             .palette-grid {
@@ -596,29 +592,10 @@
         }
 
         @media (max-width: 560px) {
-            .topbar-right {
-                width: 100%;
-                justify-content: flex-end;
-            }
-
             .title-group h1 {
                 white-space: normal;
                 overflow: visible;
                 text-overflow: clip;
-            }
-
-            .bottom-bar {
-                grid-template-columns: 1fr 1fr;
-                width: calc(100vw - 16px);
-            }
-
-            .bottom-info {
-                grid-column: 1 / -1;
-                order: -1;
-            }
-
-            .bottom-info strong {
-                white-space: normal;
             }
 
             .panel {
@@ -633,44 +610,6 @@
 <body>
     <div class="overlay" id="overlay" onclick="closePanels()"></div>
     <div class="app-shell">
-        <header class="topbar" id="chromeTopbar">
-            <div class="topbar-left">
-                <button class="icon-btn" type="button" onclick="history.back()" aria-label="返回">
-                    <i class="fas fa-arrow-left"></i>
-                </button>
-                <div class="title-group">
-                    <h1 id="chapterTitle">正在加载章节...</h1>
-                    <p id="bookMeta">准备读取目录...</p>
-                </div>
-            </div>
-            <div class="topbar-right">
-                <button class="icon-btn" type="button" id="importBookBtn" aria-label="导入本地电子书" title="导入本地 TXT / MD / HTML / EPUB / AZW3 / MOBI">
-                    <i class="fas fa-file-import"></i>
-                </button>
-                <input id="importBookInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,.azw3,.azw,.mobi" hidden>
-                <div class="export-wrap">
-                    <button class="icon-btn" type="button" id="exportBookBtn" aria-label="导出电子书" title="导出 TXT / EPUB / HTML / Markdown">
-                        <i class="fas fa-file-export"></i>
-                    </button>
-                    <div class="export-menu" id="exportMenu" hidden>
-                        <button type="button" data-format="txt">TXT 文本</button>
-                        <button type="button" data-format="epub">EPUB 电子书</button>
-                        <button type="button" data-format="html">HTML 网页</button>
-                        <button type="button" data-format="md">Markdown</button>
-                    </div>
-                </div>
-                <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题">
-                    <i class="fas fa-moon"></i>
-                </button>
-                <button class="icon-btn" type="button" onclick="togglePanel('tocPanel')" aria-label="目录">
-                    <i class="fas fa-list-ul"></i>
-                </button>
-                <button class="icon-btn" type="button" data-pc-settings onclick="togglePanel('settingsPanel')" aria-label="设置">
-                    <i class="fas fa-sliders-h"></i>
-                </button>
-            </div>
-        </header>
-
         <div class="layout">
             <aside class="panel panel-right" id="tocPanel">
                 <h2>章节目录</h2>
@@ -681,20 +620,68 @@
             </aside>
 
             <section class="reader-card">
-                <div class="reader-meta">
-                    <span id="readerSource">数据源：-</span>
-                    <span id="readerProgress">第 0 章 / 共 0 章</span>
+                <div class="reader-meta" id="readerMeta">
+                    <div class="reader-meta-left">
+                        <button class="icon-btn" type="button" onclick="history.back()" aria-label="返回" title="返回">
+                            <i class="fas fa-arrow-left"></i>
+                        </button>
+                        <div class="title-group">
+                            <h1 id="chapterTitle">正在加载章节...</h1>
+                        </div>
+                    </div>
+                    <div class="reader-meta-right">
+                        <div class="reader-actions" id="readerActions">
+                            <button class="icon-btn" type="button" id="importBookBtn" aria-label="导入本地电子书" title="导入本地 TXT / MD / HTML / EPUB / AZW3 / MOBI">
+                                <i class="fas fa-file-import"></i>
+                            </button>
+                            <input id="importBookInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,.azw3,.azw,.mobi" hidden>
+                            <div class="export-wrap">
+                                <button class="icon-btn" type="button" id="exportBookBtn" aria-label="导出电子书" title="导出 TXT / EPUB / HTML / Markdown">
+                                    <i class="fas fa-file-export"></i>
+                                </button>
+                                <div class="export-menu" id="exportMenu" hidden>
+                                    <button type="button" data-format="txt">TXT 文本</button>
+                                    <button type="button" data-format="epub">EPUB 电子书</button>
+                                    <button type="button" data-format="html">HTML 网页</button>
+                                    <button type="button" data-format="md">Markdown</button>
+                                </div>
+                            </div>
+                            <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题">
+                                <i class="fas fa-moon"></i>
+                            </button>
+                            <button class="icon-btn" type="button" onclick="togglePanel('tocPanel')" aria-label="目录">
+                                <i class="fas fa-list-ul"></i>
+                            </button>
+                            <button class="icon-btn" type="button" data-pc-settings onclick="togglePanel('settingsPanel')" aria-label="设置">
+                                <i class="fas fa-sliders-h"></i>
+                            </button>
+                        </div>
+                    </div>
                 </div>
                 <div class="reader-surface is-loading" id="readerSurface">
                     <article class="reader-content" id="content">
                         <p class="reader-empty">章节内容加载中...</p>
                     </article>
                 </div>
+                <div class="reader-footer">
+                    <span id="readerProgress">第 1 章 / 共 1 章</span>
+                    <span id="bookInfo"></span>
+                    <span id="pageIndicator"></span>
+                </div>
             </section>
 
             <aside class="panel panel-right" id="settingsPanel">
                 <h2>阅读设置</h2>
                 <div class="settings-grid">
+                    <div class="setting-row" id="pageLayoutRow">
+                        <label>页面排列</label>
+                        <div class="choice-group" id="pageLayoutChoiceGroup">
+                            <button class="choice-btn" type="button" data-page-layout="single">单页</button>
+                            <button class="choice-btn" type="button" data-page-layout="spread">双页并排</button>
+                        </div>
+                        <p class="setting-hint">方向键、点击左右边缘或滚轮翻页；到章末自动进入下一章。</p>
+                    </div>
+
                     <div class="setting-row">
                         <label>排版方案</label>
                         <div class="choice-group" id="presetChoiceGroup">
@@ -754,17 +741,9 @@
                     </div>
 
                     <div class="setting-row">
-                        <label for="readerWidthInput">正文宽度</label>
-                        <div class="range-row">
-                            <input id="readerWidthInput" type="range" min="280" max="1200" step="20">
-                            <span class="range-value" id="readerWidthValue">720 px</span>
-                        </div>
-                    </div>
-
-                    <div class="setting-row">
                         <label for="paddingInput">页边距</label>
                         <div class="range-row">
-                            <input id="paddingInput" type="range" min="12" max="80" step="2">
+                            <input id="paddingInput" type="range" min="4" max="80" step="2">
                             <span class="range-value" id="paddingValue">42 px</span>
                         </div>
                     </div>
@@ -847,20 +826,6 @@
         </div>
     </div>
 
-    <div class="bottom-bar" id="chromeBottomBar">
-        <button class="nav-btn" type="button" id="prevBtn">
-            <i class="fas fa-chevron-left"></i>
-            上一章
-        </button>
-        <div class="bottom-info">
-            <strong id="bottomTitle">正在准备阅读器</strong>
-            <span id="bottomHint">可使用左右方向键切换章节</span>
-        </div>
-        <button class="nav-btn primary" type="button" id="nextBtn">
-            下一章
-            <i class="fas fa-chevron-right"></i>
-        </button>
-    </div>
     <script src="/assets/storage.js"></script>
     <script src="/assets/azw3.js"></script>
     <script src="/assets/ebook-import.js"></script>
@@ -901,7 +866,7 @@
         const READER_DEFAULTS = {
             fontSize: 20, lineHeight: 1.9, paragraphGap: 1.15, indent: 2,
             letterSpacing: 0, fontWeight: 400, readerWidth: 720, padding: 42,
-            imageWidth: 100, textAlign: "justify",
+            imageWidth: 100, textAlign: "justify", pageLayout: "single",
             lightBackground: "#ffffff", lightText: "#1f2937",
             darkBackground: "#161d27", darkText: "#edf2f9",
             fontFamily: "serif", customFontName: ""
@@ -932,28 +897,20 @@
         const readerSurface = document.getElementById("readerSurface");
         const contentEl = document.getElementById("content");
         const chapterTitleEl = document.getElementById("chapterTitle");
-        const bookMetaEl = document.getElementById("bookMeta");
-        const readerSourceEl = document.getElementById("readerSource");
         const readerProgressEl = document.getElementById("readerProgress");
+        const pageIndicatorEl = document.getElementById("pageIndicator");
+        const bookInfoEl = document.getElementById("bookInfo");
         const tocSummaryEl = document.getElementById("tocSummary");
         const tocListEl = document.getElementById("tocList");
-        const bottomTitleEl = document.getElementById("bottomTitle");
         const overlayEl = document.getElementById("overlay");
-        const chromeTopbar = document.getElementById("chromeTopbar");
-        const chromeBottomBar = document.getElementById("chromeBottomBar");
-        const prevBtn = document.getElementById("prevBtn");
-        const nextBtn = document.getElementById("nextBtn");
-        const topbarRight = document.querySelector(".topbar-right");
+        const readerMetaEl = document.getElementById("readerMeta");
         const themeToggleBtn = document.getElementById("themeToggle");
-        const tocToggleBtn = document.querySelector("[onclick=\"togglePanel('tocPanel')\"]");
-        const settingsToggleBtn = document.querySelector("[onclick=\"togglePanel('settingsPanel')\"]");
         const fontSizeInput = document.getElementById("fontSizeInput");
         const lineHeightInput = document.getElementById("lineHeightInput");
         const paragraphGapInput = document.getElementById("paragraphGapInput");
         const indentInput = document.getElementById("indentInput");
         const letterSpacingInput = document.getElementById("letterSpacingInput");
         const fontWeightInput = document.getElementById("fontWeightInput");
-        const readerWidthInput = document.getElementById("readerWidthInput");
         const paddingInput = document.getElementById("paddingInput");
         const imageWidthInput = document.getElementById("imageWidthInput");
         const fontSizeValue = document.getElementById("fontSizeValue");
@@ -962,11 +919,11 @@
         const indentValue = document.getElementById("indentValue");
         const letterSpacingValue = document.getElementById("letterSpacingValue");
         const fontWeightValue = document.getElementById("fontWeightValue");
-        const readerWidthValue = document.getElementById("readerWidthValue");
         const paddingValue = document.getElementById("paddingValue");
         const imageWidthValue = document.getElementById("imageWidthValue");
         const fontFamilyChoiceGroup = document.getElementById("fontFamilyChoiceGroup");
         const textAlignChoiceGroup = document.getElementById("textAlignChoiceGroup");
+        const pageLayoutChoiceGroup = document.getElementById("pageLayoutChoiceGroup");
         const presetChoiceGroup = document.getElementById("presetChoiceGroup");
         const colorPresetChoiceGroup = document.getElementById("colorPresetChoiceGroup");
         const customFontInput = document.getElementById("customFontInput");
@@ -994,9 +951,10 @@
                     letterSpacing: num(saved.letterSpacing, d.letterSpacing, -0.05, 0.3),
                     fontWeight: num(saved.fontWeight, d.fontWeight, 300, 700),
                     readerWidth: num(saved.readerWidth, d.readerWidth, 280, 1200),
-                    padding: num(saved.padding, d.padding, 12, 80),
+                    padding: num(saved.padding, d.padding, 4, 80),
                     imageWidth: num(saved.imageWidth, d.imageWidth, 40, 100),
                     textAlign: ["justify", "left", "center", "right"].includes(saved.textAlign) ? saved.textAlign : d.textAlign,
+                    pageLayout: ["single", "spread"].includes(saved.pageLayout) ? saved.pageLayout : d.pageLayout,
                     fontFamily: (READER_FONTS[saved.fontFamily] || (saved.customFontName && saved.fontFamily === saved.customFontName))
                         ? saved.fontFamily : d.fontFamily,
                     customFontName: typeof saved.customFontName === "string" ? saved.customFontName : "",
@@ -1012,6 +970,154 @@
 
         function saveReaderSettings() {
             appStorage.setItem(SETTINGS_KEY, JSON.stringify(readerSettings));
+        }
+
+        let pageIndex = 0;
+        let pageCount = 1;
+        let lastWheelTurn = 0;
+        let turnTimer = 0;
+        let touchStart = null;
+        const pageCountCache = new Map();
+
+        function isPageMode() {
+            return true;
+        }
+
+        function pageStep() {
+            return isPageMode() && readerSettings.pageLayout === "spread" ? 2 : 1;
+        }
+
+        function invalidatePageCache() {
+            pageCountCache.clear();
+        }
+
+        function pageStorageKey() {
+            const scope = localBook ? `local:${localId || "book"}` : `${source}:${bookId}`;
+            return `novelapi_reader_page_v1:${scope}:${itemId || "none"}`;
+        }
+
+        function readSavedPage() {
+            if (!itemId && !localBook) return 0;
+            try {
+                const saved = Number.parseInt(appStorage.getItem(pageStorageKey()) || "0", 10);
+                return Number.isFinite(saved) && saved > 0 ? saved : 0;
+            } catch (_) {
+                return 0;
+            }
+        }
+
+        function savePage() {
+            if (!itemId && !localBook) return;
+            try {
+                appStorage.setItem(pageStorageKey(), String(pageIndex));
+            } catch (_) { /* Storage failures must not break reading. */ }
+        }
+
+        function updatePageWidth() {
+            if (!isPageMode()) return;
+            const style = getComputedStyle(readerSurface);
+            const padding = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+            const available = Math.max(320, readerSurface.clientWidth - padding);
+            const width = pageStep() === 2 ? Math.max(240, (available - 48) / 2) : available;
+            contentEl.style.setProperty("--page-width", `${Math.floor(width)}px`);
+        }
+
+        function pageStride() {
+            const style = getComputedStyle(contentEl);
+            const width = Number.parseFloat(style.columnWidth) || readerSettings.readerWidth || 720;
+            const gap = Number.parseFloat(style.columnGap) || 48;
+            return width + gap;
+        }
+
+        function refreshPageCount() {
+            updatePageWidth();
+            const key = pageStorageKey();
+            if (!pageCountCache.has(key)) {
+                const stride = pageStride();
+                const width = contentEl.scrollWidth || 0;
+                pageCountCache.set(key, Math.max(1, Math.ceil(width / stride)));
+            }
+            pageCount = pageCountCache.get(key);
+            const step = pageStep();
+            const maxStart = step === 2
+                ? Math.max(0, (Math.ceil(pageCount / 2) - 1) * 2)
+                : pageCount - 1;
+            if (pageIndex > maxStart) pageIndex = maxStart;
+        }
+
+        function updateProgress() {
+            bookInfoEl.textContent = `${source || "本地"} · ${tab || "小说"} · ${exportBookTitle()}`;
+            readerProgressEl.textContent = `第 ${currentIndex + 1} 章 / 共 ${chapterList.length} 章`;
+            if (!isPageMode() || pageCount <= 1) {
+                pageIndicatorEl.textContent = "";
+                return;
+            }
+            pageIndicatorEl.textContent = pageStep() === 2
+                ? `第 ${pageIndex + 1}-${Math.min(pageIndex + 2, pageCount)}/${pageCount} 页`
+                : `第 ${pageIndex + 1}/${pageCount} 页`;
+        }
+
+        function goToPage(index, smooth = false) {
+            if (!isPageMode()) return;
+            refreshPageCount();
+            let next = Math.max(0, Math.min(index, pageCount - 1));
+            if (pageStep() === 2) next = Math.floor(next / 2) * 2;
+            const changed = next !== pageIndex;
+            pageIndex = next;
+            if (smooth && changed) {
+                readerSurface.classList.add("is-turning");
+                window.clearTimeout(turnTimer);
+                turnTimer = window.setTimeout(() => readerSurface.classList.remove("is-turning"), 160);
+            }
+            readerSurface.scrollTo({ left: pageIndex * pageStride(), behavior: smooth ? "smooth" : "auto" });
+            updateProgress();
+            savePage();
+        }
+
+        function turnPage(delta) {
+            if (!isPageMode()) return;
+            refreshPageCount();
+            const step = pageStep() * (delta >= 0 ? 1 : -1);
+            if (delta > 0 && pageIndex + step >= pageCount) {
+                if (currentIndex < chapterList.length - 1) goToIndex(currentIndex + 1);
+                return;
+            }
+            if (delta < 0 && pageIndex + step < 0) {
+                if (currentIndex > 0) goToIndex(currentIndex - 1);
+                return;
+            }
+            goToPage(pageIndex + step, true);
+        }
+
+        function schedulePagination(mode = "keep") {
+            if (!isPageMode()) return;
+            requestAnimationFrame(() => {
+                const apply = () => {
+                    refreshPageCount();
+                    const target = mode === "reset" ? 0 : mode === "restore" ? readSavedPage() : pageIndex;
+                    goToPage(target);
+                    contentEl.querySelectorAll("img").forEach(img => {
+                        if (!img.complete) img.addEventListener("load", () => {
+                            invalidatePageCache();
+                            schedulePagination("keep");
+                        }, { once: true });
+                    });
+                };
+                if (document.fonts?.ready) document.fonts.ready.then(apply);
+                else apply();
+            });
+        }
+
+        function applyViewMode() {
+            const page = isPageMode();
+            document.body.classList.toggle("page-mode", page);
+            document.body.classList.toggle("spread", page && readerSettings.pageLayout === "spread");
+            invalidatePageCache();
+            if (page) schedulePagination("restore");
+            else {
+                readerSurface.scrollLeft = 0;
+                updateProgress();
+            }
         }
 
         function cleanupLegacyReaderCaches() {
@@ -1057,6 +1163,18 @@
             }
             if (window.getSelection && window.getSelection().toString()) {
                 return;
+            }
+            if (isPageMode()) {
+                const rect = readerSurface.getBoundingClientRect();
+                const ratio = (event.clientX - rect.left) / rect.width;
+                if (ratio < 0.28) {
+                    turnPage(-1);
+                    return;
+                }
+                if (ratio > 0.72) {
+                    turnPage(1);
+                    return;
+                }
             }
             if (document.body.classList.contains("chrome-hidden")) {
                 showChrome();
@@ -1117,7 +1235,6 @@
             setRange(indentInput, indentValue, readerSettings.indent, v => `${Number(v).toFixed(1)} em`);
             setRange(letterSpacingInput, letterSpacingValue, readerSettings.letterSpacing, v => `${Number(v).toFixed(2)} em`);
             setRange(fontWeightInput, fontWeightValue, readerSettings.fontWeight, v => ({300:"细体",400:"常规",500:"中等",600:"半粗",700:"粗体"})[v] || v);
-            setRange(readerWidthInput, readerWidthValue, readerSettings.readerWidth, v => `${v} px`);
             setRange(paddingInput, paddingValue, readerSettings.padding, v => `${v} px`);
             setRange(imageWidthInput, imageWidthValue, readerSettings.imageWidth, v => `${v} %`);
 
@@ -1129,6 +1246,7 @@
             };
             syncChoice(fontFamilyChoiceGroup, "fontFamily", readerSettings.fontFamily);
             syncChoice(textAlignChoiceGroup, "align", readerSettings.textAlign);
+            syncChoice(pageLayoutChoiceGroup, "pageLayout", readerSettings.pageLayout);
             syncChoice(presetChoiceGroup, "preset", currentPreset);
             syncChoice(colorPresetChoiceGroup, "colorPreset", currentColorPreset);
 
@@ -1141,6 +1259,7 @@
                     ? `当前自定义字体：${readerSettings.customFontName}`
                     : "支持 TTF / OTF / WOFF / WOFF2，导入后自动保存";
             }
+            applyViewMode();
         }
 
         function setLoading(message) {
@@ -1347,14 +1466,12 @@
                 renderTextContent(content, chapter.title);
             }
             chapterTitleEl.textContent = chapter.title;
-            bottomTitleEl.textContent = chapter.title;
-            readerProgressEl.textContent = `第 ${currentIndex + 1} 章 / 共 ${chapterList.length} 章`;
+            updateProgress();
             document.title = `${chapter.title} - 章节阅读`;
+            schedulePagination("restore");
         }
 
         function updateNavigationState() {
-            prevBtn.disabled = currentIndex <= 0;
-            nextBtn.disabled = currentIndex >= chapterList.length - 1;
             tocSummaryEl.textContent = `共 ${chapterList.length} 章，当前第 ${currentIndex + 1} 章`;
             document.querySelectorAll(".toc-item").forEach((button, index) => {
                 button.classList.toggle("active", index === currentIndex);
@@ -1414,8 +1531,6 @@
                 currentIndex = 0;
             }
             itemId = chapterList[currentIndex].id;
-            bookMetaEl.textContent = `${source} · ${tab} · 共 ${chapterList.length} 章`;
-            readerSourceEl.textContent = `数据源：${source || "-"}`;
             renderTOC();
         }
 
@@ -1583,7 +1698,6 @@
         bindRange(indentInput, "indent");
         bindRange(letterSpacingInput, "letterSpacing");
         bindRange(fontWeightInput, "fontWeight");
-        bindRange(readerWidthInput, "readerWidth");
         bindRange(paddingInput, "padding");
         bindRange(imageWidthInput, "imageWidth");
 
@@ -1600,6 +1714,14 @@
             if (!button) return;
             readerSettings.textAlign = button.dataset.align;
             currentPreset = "";
+            saveReaderSettings();
+            applyReaderSettings();
+        });
+
+        pageLayoutChoiceGroup?.addEventListener("click", event => {
+            const button = event.target.closest(".choice-btn");
+            if (!button) return;
+            readerSettings.pageLayout = button.dataset.pageLayout;
             saveReaderSettings();
             applyReaderSettings();
         });
@@ -1765,8 +1887,6 @@
                     chapterList = book.chapters.map((chapter, index) => ({ id: `local-${index}`, title: chapter.title }));
                     currentIndex = 0;
                     itemId = chapterList[0].id;
-                    bookMetaEl.textContent = `本地书籍 · 共 ${chapterList.length} 章`;
-                    readerSourceEl.textContent = "数据源：本地文件";
                     try {
                         await window.TomatoReaderLocalLibrary.save(book);
                     } catch (_) { /* Still readable this session; shelf save is best-effort. */ }
@@ -1780,9 +1900,6 @@
                 }
             });
         }
-        prevBtn.addEventListener("click", () => goToIndex(currentIndex - 1));
-        nextBtn.addEventListener("click", () => goToIndex(currentIndex + 1));
-
         document.addEventListener("keydown", event => {
             if (event.key === "Escape") {
                 closePanels();
@@ -1792,23 +1909,58 @@
             if (event.target && ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) {
                 return;
             }
-            if (event.key === "ArrowLeft") {
-                goToIndex(currentIndex - 1);
-            }
-            if (event.key === "ArrowRight") {
-                goToIndex(currentIndex + 1);
+            if (!document.querySelector(".panel.is-open")) {
+                if (event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") {
+                    event.preventDefault();
+                    turnPage(1);
+                    return;
+                }
+                if (event.key === "ArrowLeft" || event.key === "PageUp") {
+                    event.preventDefault();
+                    turnPage(-1);
+                    return;
+                }
             }
         });
 
-        chromeTopbar.addEventListener("click", event => {
+        readerMetaEl.addEventListener("click", event => {
             event.stopPropagation();
             if (!event.target.closest(".export-wrap")) exportMenu.hidden = true;
         });
-        chromeBottomBar.addEventListener("click", event => event.stopPropagation());
         readerSurface.addEventListener("click", handleReaderChromeToggle);
-        if (topbarRight && themeToggleBtn && settingsToggleBtn && tocToggleBtn) {
-            topbarRight.append(themeToggleBtn, settingsToggleBtn, tocToggleBtn);
-        }
+        readerSurface.addEventListener("wheel", event => {
+            if (!isPageMode() || document.querySelector(".panel.is-open")) return;
+            if (Math.abs(event.deltaY) < 12 && Math.abs(event.deltaX) < 12) return;
+            event.preventDefault();
+            const now = Date.now();
+            if (now - lastWheelTurn < 280) return;
+            lastWheelTurn = now;
+            turnPage(event.deltaY > 0 || event.deltaX > 0 ? 1 : -1);
+        }, { passive: false });
+        readerSurface.addEventListener("pointerdown", event => {
+            if (!isPageMode() || event.pointerType === "mouse") return;
+            touchStart = { x: event.clientX, y: event.clientY };
+        });
+        readerSurface.addEventListener("pointerup", event => {
+            if (!touchStart || !isPageMode()) return;
+            const dx = event.clientX - touchStart.x;
+            const dy = event.clientY - touchStart.y;
+            touchStart = null;
+            if (Math.abs(dx) < 60 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+            if (window.getSelection && window.getSelection().toString()) return;
+            turnPage(dx < 0 ? 1 : -1);
+        });
+        readerSurface.addEventListener("pointercancel", () => { touchStart = null; });
+        window.addEventListener("resize", () => {
+            invalidatePageCache();
+            schedulePagination("keep");
+        });
+        document.addEventListener("tomato-reader:prefs", event => {
+            if (event.detail?.name === "sidebarCollapsed") {
+                invalidatePageCache();
+                schedulePagination("keep");
+            }
+        });
         cleanupLegacyReaderCaches();
         applyTheme();
         applyReaderSettings();
@@ -1821,29 +1973,26 @@
                     chapterList = book.chapters.map((chapter, index) => ({ id: `local-${index}`, title: chapter.title }));
                     currentIndex = 0;
                     itemId = chapterList[0].id;
-                    bookMetaEl.textContent = `本地书籍 · 共 ${chapterList.length} 章`;
-                    readerSourceEl.textContent = "数据源：本地书架";
                     renderTOC();
                     loadChapter();
                 } else {
                     showReaderMessage("本地书不存在或已损坏，请从书架重新导入。");
-                    bookMetaEl.textContent = "本地书读取失败";
+                    window.TomatoReader?.toast?.("本地书读取失败，请从书架重新导入");
                 }
             }).catch(() => {
                 showReaderMessage("本地书读取失败，请从书架重新导入。");
-                bookMetaEl.textContent = "本地书读取失败";
+                window.TomatoReader?.toast?.("本地书读取失败，请从书架重新导入");
             });
         } else if (!bookId) {
             // No online book supplied: this page is a local-library entry point.
             showReaderMessage("点击顶栏的导入按钮，打开本地 TXT / MD / HTML / EPUB / AZW3 / MOBI 电子书。");
-            bookMetaEl.textContent = "本地阅读";
             tocSummaryEl.textContent = "尚未导入书籍";
         } else {
             loadDirectory()
                 .then(loadChapter)
                 .catch(error => {
                     setError(error.message || "目录加载失败");
-                    bookMetaEl.textContent = "无法读取目录";
+                    window.TomatoReader?.toast?.("无法读取目录");
                     tocSummaryEl.textContent = "目录加载失败";
                 });
         }

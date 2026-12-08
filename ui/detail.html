@@ -37,7 +37,6 @@
         }
 
         .wrap {
-            max-width: 1240px;
             margin: 0 auto;
             padding: 24px 16px 40px;
         }
@@ -47,7 +46,7 @@
         .section {
             background: var(--card);
             border: 1px solid var(--line);
-            border-radius: 22px;
+            border-radius: 10px;
             box-shadow: var(--shadow);
             backdrop-filter: blur(18px);
         }
@@ -70,10 +69,11 @@
         }
 
         .topbar button {
-            min-height: 40px;
+            min-height: 34px;
             border: 1px solid var(--line);
-            border-radius: 12px;
-            padding: 0 14px;
+            border-radius: 9px;
+            padding: 0 12px;
+            font-size: 13.5px;
             background: transparent;
             color: var(--text);
         }
@@ -90,7 +90,7 @@
             width: 200px;
             height: 276px;
             object-fit: cover;
-            border-radius: 16px;
+            border-radius: 10px;
             background: #eceff4;
         }
 
@@ -143,12 +143,30 @@
 
         #exportMenu.export-menu { position: fixed; top: auto; right: auto; z-index: 200; }
 
+        #exportMenu.export-menu button {
+            min-height: 28px;
+            padding: 6px 9px;
+            font-size: 12.5px;
+        }
+
+        body[data-pc-page="detail"] .pc-back-label,
+        body[data-pc-page="detail"] .pc-icon-btn {
+            min-height: 30px;
+            padding: 0 10px;
+            font-size: 13px;
+        }
+
+        body[data-pc-page="detail"] .pc-icon-btn {
+            width: 30px;
+        }
+
         .action-btn,
         .pager button {
-            min-height: 42px;
+            min-height: 34px;
             border: 0;
-            border-radius: 12px;
-            padding: 0 16px;
+            border-radius: 9px;
+            padding: 0 12px;
+            font-size: 13.5px;
         }
 
         .action-btn.primary,
@@ -206,12 +224,13 @@
         }
 
         .chapter {
-            min-height: 44px;
+            min-height: 36px;
             border: 1px solid var(--line);
-            border-radius: 12px;
-            padding: 10px 12px;
+            border-radius: 9px;
+            padding: 8px 10px;
             background: transparent;
             color: var(--text);
+            font-size: 13.5px;
             text-align: left;
             white-space: nowrap;
             overflow: hidden;

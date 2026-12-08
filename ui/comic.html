@@ -8,94 +8,102 @@
     <link rel="stylesheet" href="./assets/css/all.min.css">
     <title>漫画阅读</title>
     <style>
-        :root { --bg:#eef2f6; --card:rgba(255,255,255,.94); --text:#18212f; --sub:#627182; --line:rgba(24,33,47,.1); --accent:#2f6fed; --accent-soft:rgba(47,111,237,.12); --shadow:0 18px 40px rgba(18,28,45,.08); }
-        body.dark { --bg:#0f141b; --card:rgba(20,28,38,.94); --text:#f4f7fb; --sub:#a2b1c3; --line:rgba(255,255,255,.08); --accent:#84b5ff; --accent-soft:rgba(132,181,255,.16); --shadow:0 18px 40px rgba(0,0,0,.32); }
-        *{box-sizing:border-box} body{margin:0;background:linear-gradient(180deg,var(--bg),#f7f9fc);color:var(--text);font-family:"MiSans","HarmonyOS Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
-        body.dark{background:linear-gradient(180deg,var(--bg),#151d26)}
+        :root { --bg:#eff2f6; --bg-soft:#f7f9fc; --card:rgba(255,255,255,.92); --card-strong:#fff; --text:#18212f; --text-soft:#5f6b7a; --line:rgba(24,33,47,.1); --accent:#2f6fed; --accent-soft:rgba(47,111,237,.12); --shadow:0 18px 40px rgba(18,28,45,.08); --reader-bg:#fff; --reader-text:#1f2937; --reader-muted:#6b7280; --reader-padding-x:42px; --reader-padding-y:28px; }
+        body.dark { --bg:#0f141b; --bg-soft:#151d26; --card:rgba(20,28,38,.94); --card-strong:rgba(27,36,48,.98); --text:#f4f7fb; --text-soft:#a4b2c4; --line:rgba(255,255,255,.08); --accent:#84b5ff; --accent-soft:rgba(132,181,255,.16); --shadow:0 18px 40px rgba(0,0,0,.32); --reader-bg:#161d27; --reader-text:#edf2f9; --reader-muted:rgba(237,242,249,.72); }
+        *{box-sizing:border-box}
+        body{margin:0;min-height:100vh;overflow:hidden;background:radial-gradient(circle at top left,rgba(47,111,237,.08),transparent 26%),linear-gradient(180deg,var(--bg),var(--bg-soft));color:var(--text);font-family:"MiSans","HarmonyOS Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
+        body.dark{background:radial-gradient(circle at top left,rgba(132,181,255,.08),transparent 26%),linear-gradient(180deg,var(--bg),var(--bg-soft))}
         button,input{font:inherit}
-        .wrap{max-width:1380px;margin:0 auto;padding:16px}
-        .topbar,.card,.bottom-bar{border:1px solid var(--line);background:var(--card);backdrop-filter:blur(18px);box-shadow:var(--shadow);border-radius:24px}
-        .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;margin-bottom:12px;position:fixed;top:10px;left:50%;width:min(1120px,calc(100vw - 20px));transform:translateX(-50%);z-index:20;border-radius:18px;transition:opacity .18s ease,transform .18s ease}
-        .topbar .left,.topbar .right{display:flex;align-items:center;gap:10px}
-        .topbar .left{min-width:0;flex:1 1 auto}
-        .topbar .right{flex-shrink:0}
-        .icon-btn,.btn{border:1px solid var(--line);background:#fff0;color:var(--text);cursor:pointer}
-        .icon-btn{width:38px;height:38px;border-radius:12px}
-        .btn{min-height:40px;padding:0 14px;border-radius:14px}
-        .btn.primary{background:var(--accent);border-color:transparent;color:#fff}
-        .title h1{margin:0;font-size:17px}.title p,.muted,.status{margin:4px 0 0;color:var(--sub);font-size:13px}
+        .app-shell{max-width:none;margin:0;padding:10px;height:100vh;overflow:hidden}
+        .icon-btn{width:32px;height:32px;border:1px solid var(--line);border-radius:10px;background:var(--card-strong);color:var(--text);cursor:pointer;transition:transform .16s ease,background .16s ease,border-color .16s ease}
+        .icon-btn:hover{transform:translateY(-1px);border-color:rgba(47,111,237,.35);background:var(--accent-soft)}
+        .title-group{min-width:0;flex:1}
+        .title-group h1{margin:0;color:var(--reader-text);font-size:14px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .title-group p,.muted,.status{margin:4px 0 0;color:var(--text-soft);font-size:13px}
         .layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-        .card{padding:14px}
-        .sidebar{position:fixed;top:0;bottom:0;left:0;z-index:40;width:min(340px,calc(100vw - 32px));border-radius:0;transform:translateX(-110%);transition:transform .2s ease;overflow:auto}
+        .card{border:1px solid var(--line);border-radius:10px;background:var(--card);backdrop-filter:blur(18px);box-shadow:var(--shadow)}
+        .sidebar{position:fixed;top:0;bottom:0;left:0;z-index:40;width:min(340px,calc(100vw - 32px));padding:12px;border-radius:0;transform:translateX(-110%);transition:transform .2s ease;overflow:auto}
         .sidebar.is-open{transform:translateX(0)}
         .sidebar-right{left:auto;right:0;transform:translateX(110%)}
         .side-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
         .list{display:grid;gap:8px;max-height:calc(100vh - 210px);overflow:auto;padding-right:4px}
-        .item{width:100%;padding:12px 14px;border:1px solid transparent;border-radius:14px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+        .item{width:100%;padding:10px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--text);font-size:13.5px;text-align:left;cursor:pointer}
         .item.active{background:var(--accent-soft);border-color:rgba(47,111,237,.28);color:var(--accent);font-weight:700}
         .setting{display:grid;gap:8px;margin-top:16px}
-        .setting label{color:var(--sub);font-size:13px}
-        .viewer{padding:12px}
-        .viewer-box{background:rgba(12,18,28,.04);border-radius:18px;padding:12px;min-height:40vh}
-        body.dark .viewer-box{background:rgba(255,255,255,.03)}
+        .setting label{color:var(--text-soft);font-size:13px}
+        .reader-card{display:flex;flex-direction:column;height:calc(100vh - 20px);padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--reader-bg);color:var(--reader-text);backdrop-filter:blur(18px);box-shadow:var(--shadow)}
+        .reader-meta{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px;padding:0 2px;min-height:40px}
+        .reader-meta-left,.reader-meta-right{display:flex;align-items:center;gap:10px;min-width:0}
+        .reader-meta-left{flex:1 1 auto;transition:opacity .18s ease,transform .18s ease}
+        .reader-meta-right{flex:0 0 auto}
+        .reader-actions{display:flex;align-items:center;gap:8px;transition:opacity .18s ease,transform .18s ease}
+        body.chrome-hidden .reader-actions,body.chrome-hidden .reader-meta-left{opacity:0;pointer-events:none;transform:translateY(-6px)}
+        .reader-surface{flex:1;min-height:0;width:100%;overflow-y:auto;overflow-x:hidden;padding:var(--reader-padding-y) clamp(4px,var(--reader-padding-x),var(--reader-padding-x));background:transparent;color:inherit}
+        .reader-content{width:100%;max-width:none;margin:0}
         .images{display:grid;gap:var(--comic-gap,8px);justify-items:center}
-        .images img{width:100%;max-width:var(--comic-width,920px);display:block;border-radius:16px;background:#dfe6ee}
-        .empty{color:var(--sub);text-align:center;padding:48px 20px}
-        .bottom-bar{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:min(760px,calc(100vw - 20px));padding:10px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;border-radius:18px;transition:opacity .18s ease,transform .18s ease}
-        .bottom-info{min-width:0;text-align:center}.bottom-info strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .images img{width:100%;max-width:var(--comic-width,920px);display:block;border-radius:10px;background:#dfe6ee}
+        .empty{color:var(--reader-muted);text-align:center;padding:48px 20px}
+        .reader-footer{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;padding:8px 2px 0;font-size:12px;color:var(--text-soft)}
+        #bookInfo{text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        #pageIndicator{text-align:right}
+        #readerProgress{white-space:nowrap}
         .overlay{display:none}
         .overlay.is-open{display:block;position:fixed;inset:0;background:rgba(9,14,20,.46);z-index:35}
-        body.chrome-hidden .topbar{opacity:0;pointer-events:none;transform:translate(-50%,-14px)}
-        body.chrome-hidden .bottom-bar{opacity:0;pointer-events:none;transform:translate(-50%,14px)}
-        @media (max-width:960px){.wrap{padding:10px}.topbar{top:8px;width:calc(100vw - 16px);flex-wrap:wrap;align-items:flex-start}.list{max-height:none}.viewer{padding:8px}.viewer-box{padding:8px}.bottom-bar{width:calc(100vw - 16px)}}
-        @media (max-width:560px){.topbar .right{width:100%;justify-content:flex-end}.title h1{font-size:18px;line-height:1.35}.sidebar{width:min(292px,calc(100vw - 20px))}.bottom-bar{grid-template-columns:1fr 1fr;width:calc(100vw - 16px);padding:10px;border-radius:18px}.bottom-info{grid-column:1/-1;order:-1}.bottom-info strong{white-space:normal}.btn{min-width:0}}
+        @media (max-width:960px){.app-shell{padding:8px}.reader-card{height:calc(100vh - 16px)}.sidebar{width:min(292px,calc(100vw - 20px))}}
     </style>
     <link rel="stylesheet" href="/assets/pc.css">
     <script src="/assets/pc.js"></script>
 </head>
-<body>
+<body class="page-mode">
     <div class="overlay" id="overlay" onclick="closeSidebar()"></div>
-    <div class="wrap">
-        <header class="topbar" id="chromeTopbar">
-            <div class="left">
-                <button class="icon-btn" type="button" onclick="history.back()" aria-label="返回"><i class="fas fa-arrow-left"></i></button>
-                <div class="title">
-                    <h1 id="chapterTitle">漫画阅读</h1>
-                    <p id="pageMeta">正在读取章节...</p>
-                </div>
-            </div>
-            <div class="right">
-                <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
-                <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
-                <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题"><i class="fas fa-moon"></i></button>
-            </div>
-        </header>
-
-        <main class="layout">
-            <aside class="card sidebar" id="sidebar">
-                <div class="side-head">
-                    <div>
-                        <h2 style="margin:0;font-size:20px">目录</h2>
-                        <p class="muted" id="catalogMeta">正在加载目录...</p>
+    <div class="app-shell">
+        <div class="layout">
+            <section class="reader-card">
+                <div class="reader-meta" id="chromeTopbar">
+                    <div class="reader-meta-left">
+                        <button class="icon-btn" type="button" onclick="history.back()" aria-label="返回"><i class="fas fa-arrow-left"></i></button>
+                        <div class="title-group">
+                            <h1 id="chapterTitle">漫画阅读</h1>
+                        </div>
+                    </div>
+                    <div class="reader-meta-right">
+                        <div class="reader-actions" id="readerActions">
+                            <button class="icon-btn" type="button" id="prevBtn" aria-label="上一话"><i class="fas fa-chevron-left"></i></button>
+                            <button class="icon-btn" type="button" id="nextBtn" aria-label="下一话"><i class="fas fa-chevron-right"></i></button>
+                            <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
+                            <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
+                            <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题"><i class="fas fa-moon"></i></button>
+                        </div>
                     </div>
                 </div>
-                <div class="list" id="catalogList"></div>
-            </aside>
-
-            <section class="card viewer">
-                <div class="viewer-box">
-                    <div class="images" id="imageList">
+                <div class="reader-surface" id="viewerBox">
+                    <div class="reader-content images" id="imageList">
                         <p class="empty">漫画内容加载中...</p>
                     </div>
                 </div>
+                <div class="reader-footer" id="chromeBottomBar">
+                    <span id="readerProgress"></span>
+                    <span id="bookInfo"></span>
+                    <span id="pageIndicator"></span>
+                </div>
             </section>
-        </main>
+        </div>
     </div>
+
+    <aside class="card sidebar" id="sidebar">
+        <div class="side-head">
+            <div>
+                <h2 style="margin:0;font-size:18px">目录</h2>
+                <p class="muted" id="catalogMeta">正在加载目录...</p>
+            </div>
+        </div>
+        <div class="list" id="catalogList"></div>
+    </aside>
 
     <aside class="card sidebar sidebar-right" id="settingsPanel">
         <div class="side-head">
             <div>
-                <h2 style="margin:0;font-size:20px">阅读设置</h2>
+                <h2 style="margin:0;font-size:18px">阅读设置</h2>
                 <p class="muted" id="settingStatus">阅读设置已加载</p>
             </div>
         </div>
@@ -108,15 +116,6 @@
             <input id="gapInput" type="range" min="0" max="24" step="2">
         </div>
     </aside>
-
-    <div class="bottom-bar" id="chromeBottomBar">
-        <button class="btn" type="button" id="prevBtn"><i class="fas fa-chevron-left"></i> 上一话</button>
-        <div class="bottom-info">
-            <strong id="bottomTitle">正在准备阅读器</strong>
-            <span class="muted" id="bottomMeta">支持方向键切换章节</span>
-        </div>
-        <button class="btn primary" type="button" id="nextBtn">下一话 <i class="fas fa-chevron-right"></i></button>
-    </div>
 
     <script src="/assets/storage.js"></script>
     <script>
@@ -142,11 +141,10 @@
         })();
 
         const chapterTitleEl = document.getElementById("chapterTitle");
-        const pageMetaEl = document.getElementById("pageMeta");
         const catalogMetaEl = document.getElementById("catalogMeta");
         const catalogListEl = document.getElementById("catalogList");
         const imageListEl = document.getElementById("imageList");
-        const bottomTitleEl = document.getElementById("bottomTitle");
+        const bookInfoEl = document.getElementById("bookInfo");
         const settingStatusEl = document.getElementById("settingStatus");
         const widthInput = document.getElementById("widthInput");
         const gapInput = document.getElementById("gapInput");
@@ -155,13 +153,14 @@
         const themeToggle = document.getElementById("themeToggle");
         const settingsToggle = document.getElementById("settingsToggle");
         const catalogToggle = document.getElementById("catalogToggle");
-        const topbarActions = document.querySelector(".topbar .right");
+        const readerProgressEl = document.getElementById("readerProgress");
+        const pageIndicatorEl = document.getElementById("pageIndicator");
         const sidebar = document.getElementById("sidebar");
         const settingsPanel = document.getElementById("settingsPanel");
         const overlay = document.getElementById("overlay");
         const chromeTopbar = document.getElementById("chromeTopbar");
         const chromeBottomBar = document.getElementById("chromeBottomBar");
-        const viewerBox = document.querySelector(".viewer-box");
+        const viewerBox = document.getElementById("viewerBox");
 
         function applyTheme() {
             const resolved = currentTheme === "dark" ? "dark" : "light";
@@ -265,8 +264,9 @@
             const generation = ++chapterGeneration;
             itemId = current.id;
             chapterTitleEl.textContent = current.title;
-            bottomTitleEl.textContent = current.title;
-            pageMetaEl.textContent = `${source} · ${tab} · 第 ${currentIndex + 1} 话`;
+            bookInfoEl.textContent = `${source || "本地"} · ${tab || "漫画"} · ${current.title}`;
+            readerProgressEl.textContent = `第 ${currentIndex + 1} 话 / 共 ${chapters.length} 话`;
+            pageIndicatorEl.textContent = "";
             imageListEl.innerHTML = '<p class="empty">图片加载中...</p>';
             appStorage.setItem(LAST_KEY, itemId);
             updateURL();
@@ -294,7 +294,10 @@
                     img.loading = index < 2 ? "eager" : "lazy";
                     imageListEl.appendChild(img);
                 });
-                window.scrollTo({ top: 0, behavior: "smooth" });
+                pageIndicatorEl.textContent = imageListEl.children.length
+                    ? `第 1 / ${imageListEl.children.length} 张`
+                    : "";
+                viewerBox.scrollTo({ top: 0, behavior: "smooth" });
             } catch (error) {
                 if (generation !== chapterGeneration) return;
                 showImageMessage(error.message || "漫画加载失败");
@@ -364,16 +367,13 @@
         chromeTopbar.addEventListener("click", event => event.stopPropagation());
         chromeBottomBar.addEventListener("click", event => event.stopPropagation());
         viewerBox.addEventListener("click", handleViewerChromeToggle);
-        if (topbarActions && themeToggle && settingsToggle && catalogToggle) {
-            topbarActions.append(themeToggle, settingsToggle, catalogToggle);
-        }
         applyTheme();
         applySettings();
         showChrome();
         scheduleChromeHide();
         loadDirectory().then(loadChapter).catch(error => {
             showImageMessage(error.message || "页面初始化失败");
-            pageMetaEl.textContent = "目录加载失败";
+            bookInfoEl.textContent = `${source || "本地"} · ${tab || "漫画"} · 目录加载失败`;
         });
 
         // See read.html: the shell reveals the page's own chrome on a top-edge

@@ -20,7 +20,7 @@
     --pc-sidebar: 176px;
     --pc-sidebar-min: 40px;
     --pc-topbar: 44px;
-    --pc-radius: 12px;
+    --pc-radius: 9px;
     --pc-gap: 18px;
     --accent: var(--primary, #2f6fed);
     --pc-hover: rgba(127, 127, 127, 0.09);
@@ -138,11 +138,6 @@ body[data-pc-page="read"] #pc-sidebar {
     background: var(--card);
     backdrop-filter: blur(18px);
     transition: width 0.2s ease, transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.2s ease;
-}
-
-body[data-pc-chrome="immersive"] #pc-sidebar {
-    width: var(--pc-sidebar-min);
-    padding: 14px 6px;
 }
 
 /* Immersive pages keep the same manual rail as every other page: the
@@ -306,7 +301,7 @@ body[data-pc-chrome="immersive"][data-pc-chrome-bar="hidden"] #pc-topbar {
     z-index: 70;
     padding: 6px;
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 9px;
     background: var(--card);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
     backdrop-filter: blur(18px);
@@ -418,9 +413,9 @@ body[data-pc-chrome="immersive"][data-pc-chrome-bar="hidden"] #pc-topbar {
 
 /* ------------------------------------------------------- page behaviour -- */
 
-/* The phone pages centre themselves in a 1320px column; a window should not. */
+/* Pages follow the window; wide displays get more columns, not empty gutters. */
 body[data-pc-shell] .wrap {
-    max-width: 1840px;
+    max-width: none;
     margin: 0;
     padding: 22px 28px 56px;
 }
@@ -656,13 +651,19 @@ body[data-pc-shell] .title {
  * would shadow the root value and silently break the sliders. The desktop
  * font-scale preference is applied by pc.js straight to --reader-font-size. */
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
     :root {
-        --pc-sidebar: 0px;
+        --pc-sidebar: 120px;
     }
 
     body[data-pc-shell] .wrap {
-        padding: 16px 14px 48px;
+        padding: 14px 12px 40px;
+    }
+
+    body[data-pc-shell] .results,
+    body[data-pc-shell] .grid {
+        grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+        gap: 12px;
     }
 }
 
