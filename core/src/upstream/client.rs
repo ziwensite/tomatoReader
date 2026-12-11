@@ -61,6 +61,7 @@ pub struct UpstreamRequest {
     pub headers: Vec<(String, String)>,
     pub no_sign: bool,
     pub pin: Option<PinnedDevice>,
+    pub sign_opts: crate::sign::HeaderOpts,
 }
 
 pub struct UpstreamClient {
@@ -101,6 +102,14 @@ impl UpstreamClient {
             max_retries: 3,
             mock_origin,
         })
+    }
+
+    /// Draws one device from the rotation pool.
+    pub async fn device(&self) -> Result<Device, ClientError> {
+        self.pool
+            .get()
+            .await
+            .map_err(|e| ClientError::Other(format!("get device: {e}")))
     }
 
     /// Applies the mock-origin rewrite, keeping path and query intact.
@@ -172,9 +181,11 @@ impl UpstreamClient {
         }
 
         if !req.no_sign {
-            let sig = self
-                .sign
-                .generate_headers(parsed.query().unwrap_or(""), req.body.as_deref());
+            let sig = self.sign.generate_headers_with_opts(
+                parsed.query().unwrap_or(""),
+                req.body.as_deref(),
+                &req.sign_opts,
+            );
             for (k, v) in sig {
                 headers.retain(|(hk, _)| !hk.eq_ignore_ascii_case(&k));
                 headers.push((k, v));

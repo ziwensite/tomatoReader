@@ -344,3 +344,332 @@ async fn stream_variants_do_not_merge_bytevc2_tiers() {
     assert_eq!(names, ["1080P", "360P"], "{body}");
     assert!(!body.to_string().contains(REJECTED_URL), "{body}");
 }
+
+#[tokio::test]
+async fn v5_gate_can_supply_the_stream_when_legacy_gates_are_empty() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": {
+                "key_seed": "AAAA",
+                "video_list": {"video_1": {
+                    "main_url": ALLOWED_URL, "codec_type": "h264", "spade_a": SPADE_A
+                }}
+            }}}));
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-v5-gate");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["video_url"], ALLOWED_URL, "{body}");
+
+    let requests = upstream.requests();
+    let v5 = requests
+        .iter()
+        .find(|r| r.path.contains("video_tab"))
+        .expect("signed V5 video_tab request");
+    assert_eq!(v5.method, "GET");
+    assert!(v5.header("x-medusa").is_some(), "{v5:?}");
+    assert!(v5.header("x-helios").is_some(), "{v5:?}");
+    assert!(v5.header("x-khronos").is_some(), "{v5:?}");
+    assert!(v5.header("x-argus").is_none(), "{v5:?}");
+    assert!(v5.header("x-ladon").is_none(), "{v5:?}");
+}
+
+/// The signed V5 `video_tab` gate answers with the model one level deeper than
+/// the legacy shortplay gate: `data.video_model_data.<video_id>.video_model`
+/// holds the model as a JSON string. Measured on the live upstream
+/// (2026-12-10, video_id=7691941013878754329): the gate returns a valid
+/// payload, but the extractor used to look only at `data.video_model` and
+/// `data.<entry>.video_model`, so every episode reported "no stream".
+#[tokio::test]
+async fn v5_nested_video_model_data_is_extracted() {
+    let model = json!({
+        "key_seed": "AAAA",
+        "video_list": {"video_1": {
+            "main_url": ALLOWED_URL, "codec_type": "h264", "spade_a": SPADE_A
+        }}
+    });
+    let upstream = MockUpstream::start(move |req| {
+        if req.path.contains("video_tab") {
+            let payload = json!({
+                "data": {
+                    "video_model_data": {
+                        "7691941013878754329": {
+                            "authorization": "",
+                            "expire_time": 1796916533,
+                            "video_height": 720,
+                            "video_model": model.to_string(),
+                            "video_width": 1280,
+                        }
+                    }
+                }
+            });
+            return MockReply::json(payload);
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-v5-nested");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["video_url"], ALLOWED_URL, "{body}");
+}
+
+/// Some episodes are answered with an upstream error envelope
+/// (`{"code":101114,"data":null,"message":"PACK_SERVICE_ERROR"}`). It is valid
+/// JSON, so a plain "is it JSON?" check used to treat it as a successful gate
+/// and hand the error object to the client instead of a video payload. The
+/// error must also name the upstream reason instead of "no stream".
+#[tokio::test]
+async fn upstream_error_envelope_is_not_reported_as_a_video_payload() {
+    let upstream = MockUpstream::start(|_| {
+        MockReply::json(json!({
+            "code": 101114,
+            "data": null,
+            "message": "PACK_SERVICE_ERROR"
+        }))
+    })
+    .await;
+    let dir = TempDir::new("video-v5-error");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream").await;
+    assert_eq!(status, 500, "{body}");
+    let error = body["error"].as_str().expect("error message");
+    assert!(error.contains("未获取到视频信息"), "{body}");
+    assert!(error.contains("PACK_SERVICE_ERROR"), "{body}");
+    assert!(
+        !body.to_string().contains("\"video_url\""),
+        "an error envelope must not pass as a payload: {body}"
+    );
+}
+
+/// A model offering three tiers. The panel lists them high→low, and the
+/// client may ask for one of them by name.
+fn three_tier_model() -> Value {
+    json!({
+        "key_seed": "AAAA",
+        "video_list": {
+            "video_1": {
+                "main_url": "https://example.invalid/t1080.mp4",
+                "codec_type": "h264",
+                "spade_a": SPADE_A,
+                "vwidth": 1080,
+                "vheight": 1920
+            },
+            "video_2": {
+                "main_url": "https://example.invalid/t720.mp4",
+                "codec_type": "h264",
+                "spade_a": SPADE_A,
+                "vwidth": 720,
+                "vheight": 1280
+            },
+            "video_3": {
+                "main_url": "https://example.invalid/t360.mp4",
+                "codec_type": "h264",
+                "spade_a": SPADE_A,
+                "vwidth": 360,
+                "vheight": 640
+            }
+        }
+    })
+}
+
+/// The quality list reaches the client with every tier the upstream offers,
+/// best first, so the panel can render the row.
+#[tokio::test]
+async fn the_quality_list_lists_every_tier_best_first() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": three_tier_model()}}));
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-quality-list");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream").await;
+    assert_eq!(status, 200, "{body}");
+    let variants = body["variants"].as_array().expect("variants array");
+    let names: Vec<&str> = variants
+        .iter()
+        .map(|v| v["name"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(names, vec!["1080P", "720P", "360P"], "{body}");
+    for variant in variants {
+        assert!(
+            variant["url"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("https://"),
+            "{variant}"
+        );
+        assert!(variant["key_hex"].as_str().is_some(), "{variant}");
+    }
+}
+
+/// Asking for a specific tier returns that tier's stream instead of the
+/// default best one.
+#[tokio::test]
+async fn a_requested_tier_replaces_the_default_pick() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": three_tier_model()}}));
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-quality-pick");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream&quality=720P").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["video_url"], "https://example.invalid/t720.mp4",
+        "{body}"
+    );
+}
+
+/// An unknown tier falls back to the default pick instead of failing the
+/// request: the client may still be holding a stale label.
+#[tokio::test]
+async fn an_unknown_tier_falls_back_to_the_default_pick() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": three_tier_model()}}));
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-quality-unknown");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream&quality=4320P").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["video_url"], "https://example.invalid/t1080.mp4",
+        "{body}"
+    );
+}
+
+/// The tier names are matched case-insensitively, so a client may send "1080p".
+#[tokio::test]
+async fn a_tier_name_is_matched_case_insensitively() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": three_tier_model()}}));
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-quality-case");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream&quality=360p").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["video_url"], "https://example.invalid/t360.mp4",
+        "{body}"
+    );
+}
+
+/// The bytevc2 gate is unchanged by the quality parameter: a rejected codec
+/// never becomes a tier, so asking for its label cannot smuggle it through.
+/// The rejected tier is simply absent from the list, and the request falls
+/// back to the one tier that may be played.
+#[tokio::test]
+async fn a_requested_tier_cannot_smuggle_a_rejected_codec() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": json!({
+                "key_seed": "AAAA",
+                "video_list": {
+                    "video_1": {
+                        "main_url": ALLOWED_URL,
+                        "codec_type": "h264",
+                        "spade_a": SPADE_A,
+                        "vwidth": 1080,
+                        "vheight": 1920
+                    },
+                    "video_2": {
+                        "main_url": REJECTED_URL,
+                        "codec_type": "bytevc2",
+                        "spade_a": SPADE_A,
+                        "vwidth": 720,
+                        "vheight": 1280
+                    }
+                }
+            })}}));
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-quality-gate");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "mode=stream&quality=720P").await;
+    assert_eq!(status, 200, "{body}");
+    // The rejected codec is not offered as a tier at all.
+    let variants = body["variants"].as_array().expect("variants array");
+    assert_eq!(variants.len(), 1, "{body}");
+    assert_eq!(variants[0]["name"], "1080P", "{body}");
+    assert!(
+        !body.to_string().contains("bytevc2"),
+        "a rejected codec must not reach the client: {body}"
+    );
+    assert_eq!(body["video_url"], ALLOWED_URL, "{body}");
+}
+
+/// The response reports the tier it actually served, so the client can
+/// highlight the matching row instead of guessing. The CDN URLs are signed
+/// with a timestamp, so the default pick cannot be matched against the
+/// variant list by URL - the content key is the stable identity of a tier.
+#[tokio::test]
+async fn the_default_pick_reports_the_tier_it_served() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": three_tier_model()}}));
+        }
+        if req.path.ends_with(".mp4") {
+            return MockReply {
+                status: 200,
+                headers: vec![],
+                body: b"video fixture".to_vec(),
+            };
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-quality-default");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["quality"], "1080P", "{body}");
+    // The served file is cached per tier, so switching does not reuse the
+    // previous tier's bytes.
+    assert_eq!(body["video_url"], "/src/episode_1080P.mp4", "{body}");
+}
+
+/// A requested tier is served and reported under that tier's name.
+#[tokio::test]
+async fn a_requested_tier_reports_its_own_name() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("video_tab") {
+            return MockReply::json(json!({"data": {"video_model": three_tier_model()}}));
+        }
+        if req.path.ends_with(".mp4") {
+            return MockReply {
+                status: 200,
+                headers: vec![],
+                body: b"video fixture".to_vec(),
+            };
+        }
+        MockReply::json(json!({}))
+    })
+    .await;
+    let dir = TempDir::new("video-quality-served");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let (status, body) = request_video(&server, "quality=720P").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["quality"], "720P", "{body}");
+    assert_eq!(body["video_url"], "/src/episode_720P.mp4", "{body}");
+}

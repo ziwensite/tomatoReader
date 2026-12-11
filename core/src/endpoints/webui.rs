@@ -126,7 +126,13 @@ fn normalize_search_tabs(data: &Value) -> Value {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                if !matches!(title.as_str(), "书籍" | "漫画" | "听书" | "短剧") {
+                // Only these tabs can legitimately reuse a "综合" entry: an
+                // audiobook shares the novel's book id, and 书籍 is the novel
+                // itself. 漫画 and 短剧 need a different content kind, so
+                // copying books into them is how a novel ended up tagged 漫画
+                // and opened in the comic reader — upstream then answers
+                // `content: "Invalid"` because the id is not a manga chapter.
+                if !matches!(title.as_str(), "书籍" | "听书") {
                     continue;
                 }
                 let existing_len = tab
@@ -137,14 +143,32 @@ fn normalize_search_tabs(data: &Value) -> Value {
                 if existing_len > 0 {
                     continue;
                 }
-                tab.insert("data".to_string(), Value::Array(comprehensive.clone()));
+                // A 综合 page mixes books and short dramas; a series id in a
+                // book tab reads as a book that cannot be opened.
+                let books: Vec<Value> = comprehensive
+                    .iter()
+                    .filter(|item| !is_series_item(item))
+                    .cloned()
+                    .collect();
+                if books.is_empty() {
+                    continue;
+                }
+                tab.insert("data".to_string(), Value::Array(books));
             }
         }
     }
     out
 }
 
+/// A "综合" entry that carries a short drama rather than a book.
+fn is_series_item(item: &Value) -> bool {
+    item.get("video_data")
+        .and_then(Value::as_array)
+        .is_some_and(|data| !data.is_empty())
+}
+
 // --- Detail ---
+
 async fn handle_web_detail(server: &Server, q: &Params) -> Response {
     let source = q.get_str("source");
     let book_id = q.get_str("book_id");
@@ -152,25 +176,75 @@ async fn handle_web_detail(server: &Server, q: &Params) -> Response {
     if source != "番茄" || book_id.is_empty() {
         return web_json(400, &web_err(400, "需要 source=番茄 和 book_id"));
     }
-    let (ep_name, params) = match tab.as_str() {
-        "听书" => {
-            let mut p = Params::new();
-            p.set("book_id", book_id);
-            ("audio_book_detail", p)
-        }
-        _ => {
-            let mut p = Params::new();
-            p.set("book_id", book_id);
-            ("book_detail_legacy", p)
-        }
-    };
+    let (ep_name, params, transform): (&str, Params, Option<fn(&Value) -> Value>) =
+        match tab.as_str() {
+            "听书" => {
+                let mut p = Params::new();
+                p.set("book_id", book_id);
+                ("audio_book_detail", p, None)
+            }
+            // 短剧/漫剧 are series, not books: the legacy book detail answers
+            // BOOK_REMOVE for a series id, which left the detail page and the
+            // player's footer without a show title. The series detail endpoint
+            // carries the title, the cover and the episode list.
+            "短剧" | "漫剧" => {
+                let mut p = Params::new();
+                p.set("series_id", book_id);
+                ("video_detail", p, Some(transform_series_detail))
+            }
+            _ => {
+                let mut p = Params::new();
+                p.set("book_id", book_id);
+                ("book_detail_legacy", p, None)
+            }
+        };
     if server.handler(ep_name).is_none() {
         return web_json(500, &web_err(500, &format!("{ep_name} not available")));
     }
     match call_endpoint(server, ep_name, &params).await {
-        Ok(result) => write_web_upstream_result(&result, None),
+        Ok(result) => write_web_upstream_result(&result, transform),
         Err(e) => web_json(500, &web_err(500, &e)),
     }
+}
+
+/// Flattens the series detail payload into the book-shaped fields the Web UI
+/// reads (`book_name`, `abstract`, `expand_thumb_url`, `tags`).
+fn transform_series_detail(data: &Value) -> Value {
+    let Some(video) = as_map(data)
+        .and_then(|m| m.get("video_data"))
+        .and_then(as_map)
+    else {
+        return data.clone();
+    };
+    let title = first_map_string(video, &["series_title", "title"]);
+    let intro = first_map_string(video, &["series_intro", "abstract"]);
+    let cover = first_map_string(video, &["series_cover", "cover"]);
+    let tags = video
+        .get("secondary_infos")
+        .and_then(|v| v.as_array())
+        .map(|list| {
+            list.iter()
+                .filter_map(|item| item.get("content").and_then(|c| c.as_str()))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .unwrap_or_default();
+    let episode_cnt = video
+        .get("episode_cnt")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let series_id = first_map_string(video, &["series_id_str", "series_id"]);
+    json!({
+        "book_name": title,
+        "title": title,
+        "author": "",
+        "abstract": intro,
+        "expand_thumb_url": cover,
+        "cover": cover,
+        "tags": tags,
+        "episode_cnt": episode_cnt,
+        "series_id": series_id,
+    })
 }
 
 // --- Directory ---
@@ -388,6 +462,13 @@ async fn handle_web_content(server: &Server, q: &Params) -> Response {
             if !mode.is_empty() {
                 p.set("mode", mode.clone());
             }
+            // The quality tier chosen in the player has to reach the video
+            // endpoint, otherwise the picker would always get the default
+            // tier back and switching would be a no-op.
+            let quality = q.get_str("quality").trim().to_string();
+            if !quality.is_empty() {
+                p.set("quality", quality);
+            }
             call_endpoint(server, "video", &p).await
         }
         _ => {
@@ -536,4 +617,62 @@ fn chapter_maps_from_raw(raw: &[Value]) -> Vec<Map<String, Value>> {
         chapters.push(ch);
     }
     chapters
+}
+
+#[cfg(test)]
+mod search_tab_copy_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn payload() -> Value {
+        json!({
+            "search_tabs": [
+                {
+                    "title": "综合",
+                    "data": [
+                        { "book_id": "1", "book_data": [{ "book_name": "小说" }] },
+                        { "book_id": "2", "video_data": [{ "series_id": "99" }] }
+                    ]
+                },
+                { "title": "书籍", "data": [] },
+                { "title": "听书", "data": [] },
+                { "title": "漫画", "data": [] },
+                { "title": "短剧", "data": [] }
+            ]
+        })
+    }
+
+    fn ids(out: &Value, title: &str) -> Vec<String> {
+        out["search_tabs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|tab| tab.get("title").and_then(Value::as_str) == Some(title))
+            .and_then(|tab| tab.get("data").and_then(Value::as_array))
+            .map(|data| {
+                data.iter()
+                    .map(|item| item["book_id"].as_str().unwrap_or("").to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    // A copied "综合" entry must never turn a novel into a comic: the comic
+    // reader asks upstream for that id and gets `content: "Invalid"`.
+    #[test]
+    fn books_never_land_in_the_comic_or_series_tabs() {
+        let out = normalize_search_tabs(&payload());
+        assert_eq!(ids(&out, "书籍"), vec!["1".to_string()]);
+        assert_eq!(ids(&out, "听书"), vec!["1".to_string()]);
+        assert!(ids(&out, "漫画").is_empty());
+        assert!(ids(&out, "短剧").is_empty());
+    }
+
+    #[test]
+    fn a_tab_with_its_own_results_is_left_untouched() {
+        let mut input = payload();
+        input["search_tabs"][2]["data"] = json!([{ "book_id": "7" }]);
+        let out = normalize_search_tabs(&input);
+        assert_eq!(ids(&out, "听书"), vec!["7".to_string()]);
+    }
 }

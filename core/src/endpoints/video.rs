@@ -20,6 +20,8 @@ use crate::endpoints::base::{
 use crate::endpoints::util::{default_val, go_query_escape, int_default, user_agent_headers};
 use crate::endpoints::{Ctx, Params, Server};
 use crate::error::{ApiError, ApiResult};
+use crate::sign::v5::{V5Profile, V5Signer};
+use crate::sign::HeaderOpts;
 use crate::upstream::UpstreamRequest;
 
 /// The spade derivation constant table from video.go.
@@ -43,7 +45,15 @@ const DIRECTORY_READING_QUERY_SUFFIX: &str = "&book_info_md5=&need_version=true&
 
 const VIDEO_DETAIL_PATH: &str = "/novel/player/video_detail/v1/";
 
+/// Signed V5 gates. The GET gate is the current primary path; the gzip POST
+/// gate is kept as the documented single-episode fallback.
+const V5_TAB_URL: &str =
+    "https://api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v1/";
+const V5_MODEL_URL: &str = "https://reading.snssdk.com/novel/player/video_model/v1/";
+const V5_USER_AGENT: &str = "com.phoenix.read/74732 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)";
+
 static VIDEO_CACHE_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
+static V5_SIGNER: Lazy<V5Signer> = Lazy::new(V5Signer::new);
 
 // Note: 编码拒绝必须穿透回退链，见 .agents/notes/implemented/bug-fix/2026-09-25-video-codec-gates.md
 #[derive(Debug, PartialEq, Eq)]
@@ -71,63 +81,60 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
         }
 
         let stream_mode = params.get_str("mode") == "stream";
-        // Both playback paths must use the same shortplay-first selection.
-        // The old non-stream branch queried only phoenix, whose variants are
-        // bytevc2 (undecodable by browsers) on many episodes — the codec gate
-        // then rejected everything and /api/content returned 500, so the
-        // desktop player never got a usable video_url. shortplay carries the
-        // h264/h265 streams browsers can actually play; phoenix is kept only
-        // to add the 1080p variant from its fallback_api list. Both requests
-        // are independent, so join! costs no extra round trip.
-        let (shortplay, phoenix) = tokio::join!(
+        // Requested quality tier, e.g. "1080P". Empty means "the best the
+        // upstream offers", which is what the player picks on its own.
+        let wanted_quality = params.get_str("quality").trim().to_string();
+        // V5 is first: the legacy video_model/v1 gates are being silently
+        // answered with 200 + 0 bytes by the upstream since 2026-11. The old
+        // gates stay behind it for devices/regions where they still work, and
+        // phoenix remains the source of the extra 1080p fallback_api variant.
+        // All three calls are independent, so join! costs no extra round trip.
+        let (v5, shortplay, phoenix) = tokio::join!(
+            fetch_v5_video_model(ctx, &video_id),
             fetch_shortplay_video_model(ctx, &video_id),
             fetch_phoenix_video_model(ctx, &video_id),
         );
-        // shortplay may answer with an empty body (204 / no drama data for this
-        // id). Treat empty/non-JSON responses as "no source" and fall back to
-        // phoenix instead of letting serde report a misleading EOF error.
         let has_json = |bytes: &[u8]| -> bool {
             !bytes.is_empty() && serde_json::from_slice::<Value>(bytes).is_ok()
         };
         // Keep the real upstream errors instead of flattening everything into
         // "empty": a 403/418, a dead device or a gzip failure all used to be
         // swallowed by `.ok()` and reported as a misleading empty response.
-        let shortplay_raw = match shortplay {
-            Ok(b) if has_json(&b) => Some(b),
-            Ok(b) => {
-                log::warn!(
-                    "[video] shortplay returned non-JSON/empty ({} bytes): {:?}",
-                    b.len(),
-                    &b[..b.len().min(200)]
-                );
-                None
-            }
-            Err(e) => {
-                log::warn!("[video] shortplay upstream error: {e}");
-                None
-            }
-        };
-        let phoenix_raw = match phoenix {
-            Ok(b) if has_json(&b) => Some(b),
-            Ok(b) => {
-                log::warn!(
-                    "[video] phoenix returned non-JSON/empty ({} bytes): {:?}",
-                    b.len(),
-                    &b[..b.len().min(200)]
-                );
-                None
-            }
-            Err(e) => {
-                log::warn!("[video] phoenix upstream error: {e}");
-                None
+        let mut upstream_error: Option<String> = None;
+        let mut normalize = |label: &str, result: ApiResult<Vec<u8>>| -> Option<Vec<u8>> {
+            match result {
+                Ok(b) if has_json(&b) => {
+                    // An error envelope is valid JSON but carries no stream.
+                    // Keep it out of the candidate list and remember why.
+                    if let Some(message) = upstream_error_body(&b) {
+                        log::warn!("[video] {video_id} {label} upstream error: {message}");
+                        upstream_error.get_or_insert_with(|| format!("{label}={message}"));
+                        return None;
+                    }
+                    Some(b)
+                }
+                Ok(b) => {
+                    log::warn!(
+                        "[video] {video_id} {label} returned non-JSON/empty ({} bytes): {:?}",
+                        b.len(),
+                        &b[..b.len().min(200)]
+                    );
+                    None
+                }
+                Err(e) => {
+                    log::warn!("[video] {video_id} {label} upstream error: {e}");
+                    None
+                }
             }
         };
-        // Prefer shortplay, but if it parsed yet yielded no playable source,
-        // fall through to phoenix. A CodecRejected from shortplay is terminal:
-        // phoenix is bytevc2-heavy and would only reject again.
+        let v5_raw = normalize("v5", v5);
+        let shortplay_raw = normalize("shortplay", shortplay);
+        let phoenix_raw = normalize("phoenix", phoenix);
+        // A CodecRejected from any candidate is terminal: every remaining gate
+        // would only reject the same undecodable stream again.
         let mut chosen: Option<(Vec<u8>, String, Vec<u8>)> = None; // (raw, url, key)
         let mut last_not_found = false;
-        for candidate in [shortplay_raw.clone(), phoenix_raw.clone()]
+        for candidate in [v5_raw.clone(), shortplay_raw.clone(), phoenix_raw.clone()]
             .into_iter()
             .flatten()
         {
@@ -151,16 +158,24 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
                 // Legacy clients understand raw upstream payloads. If we got a
                 // valid JSON response that we simply can't extract a stream
                 // from, pass it through unchanged (the old behaviour). Only
-                // emit an error when both upstreams were empty/malformed.
+                // emit an error when every gate was empty/malformed.
                 if last_not_found {
-                    if let Some(legacy) = shortplay_raw.as_ref().or(phoenix_raw.as_ref()) {
+                    if let Some(legacy) = v5_raw
+                        .as_ref()
+                        .or(shortplay_raw.as_ref())
+                        .or(phoenix_raw.as_ref())
+                    {
                         let data: Value = serde_json::from_slice(legacy)
                             .map_err(|e| ApiError::Internal(format!("parse upstream json: {e}")))?;
                         return Ok(data);
                     }
                 }
                 let detail = format!(
-                    "shortplay={}, phoenix={}",
+                    "v5={}, shortplay={}, phoenix={}",
+                    v5_raw
+                        .as_ref()
+                        .map(|b| format!("{}B", b.len()))
+                        .unwrap_or_else(|| "失败".into()),
                     shortplay_raw
                         .as_ref()
                         .map(|b| format!("{}B", b.len()))
@@ -170,30 +185,50 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
                         .map(|b| format!("{}B", b.len()))
                         .unwrap_or_else(|| "失败".into()),
                 );
+                let reason = match upstream_error {
+                    Some(reason) => format!("；上游返回 {reason}"),
+                    None => String::new(),
+                };
                 return Err(ApiError::Internal(format!(
-                    "未获取到视频信息（{detail}；详情见 rust.log）"
+                    "未获取到视频信息（video_id={video_id}；{detail}{reason}；详情见 rust.log）"
                 )));
             }
+        };
+
+        // 全量兼容档（高→低）。官方面板按该列表渲染清晰度行；空数组
+        // 表示单流，客户端隐藏清晰度入口。
+        let variants = extract_stream_variants(ctx, &raw, phoenix_raw.as_deref()).await;
+
+        // A requested tier replaces the default pick. The variant row carries
+        // its own decrypted URL and content key, so the tier can be downloaded
+        // and served exactly like the default one. An unknown tier falls back
+        // to the default pick rather than failing the request.
+        let (video_url, content_key) = match pick_variant(&variants, &wanted_quality) {
+            Some((url, key)) => (url, key),
+            None => (video_url, content_key),
         };
 
         let source = json!({
             "video_url": video_url,
             "key_hex": hex::encode(&content_key),
             "video_id": video_id,
-            // 全量兼容档（高→低）。官方面板按该列表渲染清晰度行；空数组
-            // 表示单流，客户端隐藏清晰度入口。
-            "variants": extract_stream_variants(ctx, &raw, phoenix_raw.as_deref()).await,
+            "variants": variants,
         });
         if stream_mode {
             return Ok(source);
         }
 
-        match download_and_save(ctx, &video_id, &video_url, &content_key).await {
+        let served_quality = selected_quality_name(&variants, &video_url, &content_key);
+        match download_and_save(ctx, &video_id, &video_url, &content_key, &served_quality).await {
             Ok(local_path) => {
                 let main_url = local_path.clone();
                 Ok(json!({
                     "video_url": local_path,
                     "video_id": video_id,
+                    // The tier that was actually served, so the client can
+                    // highlight the right row in the quality panel.
+                    "quality": served_quality,
+                    "variants": variants,
                     "video_info": {
                         "data": {
                             "video_list": {
@@ -208,6 +243,138 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
             Err(_) => Ok(source),
         }
     })
+}
+
+/// Detects an upstream error envelope such as
+/// `{"code":101114,"data":null,"message":"PACK_SERVICE_ERROR"}`.
+///
+/// The signed V5 gate answers some episodes with an error object instead of
+/// a model. Such a body is valid JSON, so a plain "is it JSON?" check used to
+/// treat it as a successful gate and hand the error object to the client as
+/// if it were a video payload.
+fn upstream_error_body(body: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let map = value.as_object()?;
+    let code = map.get("code").and_then(|c| c.as_f64())?;
+    if code == 0.0 || code == 200.0 {
+        return None;
+    }
+    let message = map
+        .get("message")
+        .and_then(|m| m.as_str())
+        .or_else(|| map.get("msg").and_then(|m| m.as_str()))
+        .unwrap_or("upstream error");
+    Some(message.to_string())
+}
+
+/// Queries the signed V5 gates used by the current player. GET `video_tab` is
+/// the primary path; if it answers with an empty body, the gzip POST
+/// `video_model` gate is tried with the same pinned device. Both requests use
+/// the process-wide V5 signer, and `skip_all` stops the legacy Argus/Ladon
+/// headers from overwriting the V5 signature headers.
+async fn fetch_v5_video_model(ctx: &Ctx, video_id: &str) -> ApiResult<Vec<u8>> {
+    let device = ctx
+        .up
+        .device()
+        .await
+        .map_err(|e| ApiError::Internal(format!("v5 device failed: {e}")))?;
+    let signer = &*V5_SIGNER;
+    let profile = V5Profile::playback_7_4_7_32(&device.install_id, &device.cdid, &device.device_id);
+    let skip_all = HeaderOpts {
+        skip_all: true,
+        ..Default::default()
+    };
+
+    let mut get_values = profile.query();
+    get_values.extend(
+        [
+            ("video_id", video_id),
+            ("video_id_type", "0"),
+            ("device_level", "1"),
+            ("need_all_video_definition", "1"),
+            ("need_mp4_align", "0"),
+            ("use_os_player", "0"),
+            ("video_platform", "1024"),
+            ("source", "0"),
+            ("from_video_id", ""),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string())),
+    );
+    let now = crate::timeutil::now_millis();
+    match signer.sign_get(V5_TAB_URL, &get_values, now) {
+        Ok(signed) => {
+            let mut headers = signed.headers;
+            headers.extend(user_agent_headers(V5_USER_AGENT));
+            headers.push(("Accept".into(), "application/json; charset=utf-8".into()));
+            let spec = UpstreamRequestSpec {
+                mode: UpstreamMode::DeviceSigned,
+                method: Some("GET".into()),
+                raw_url: Some(signed.url),
+                headers,
+                pin_device: device.device_id.clone(),
+                sign_opts: skip_all.clone(),
+                ..Default::default()
+            };
+            match Upstream::new(ctx.up.clone()).raw(&spec).await {
+                // An upstream error body (e.g. `{"code":101114,...}`) is a
+                // failed gate, not a payload: fall through to the POST gate
+                // instead of passing the error object off as a video model.
+                Ok(body) if !body.is_empty() && upstream_error_body(&body).is_none() => {
+                    return Ok(body)
+                }
+                Ok(body) => {
+                    log::warn!(
+                        "[video] {video_id} v5 video_tab returned {} bytes: {}",
+                        body.len(),
+                        upstream_error_body(&body)
+                            .map(|m| m.to_string())
+                            .unwrap_or_default()
+                    )
+                }
+                Err(e) => log::warn!("[video] {video_id} v5 video_tab failed: {e}"),
+            }
+        }
+        Err(e) => log::warn!("[video] {video_id} v5 video_tab sign failed: {e}"),
+    }
+
+    let post_body = serde_json::to_vec(&json!({
+        "video_id": video_id,
+        "video_id_type": 0,
+        "device_level": 4,
+        "need_all_video_definition": true,
+        "need_mp4_align": false,
+        "use_os_player": false,
+        "video_platform": 1024,
+        "source": 4,
+        "from_video_id": "",
+    }))
+    .map_err(|e| ApiError::Internal(format!("marshal v5 video body: {e}")))?;
+    let compressed = crate::crypto::gzip(&post_body);
+    let now = crate::timeutil::now_millis();
+    let signed = signer
+        .sign_post(V5_MODEL_URL, &profile.query(), &compressed, now)
+        .map_err(|e| ApiError::Internal(format!("sign v5 video request: {e}")))?;
+    let mut headers = signed.headers;
+    headers.extend(user_agent_headers(V5_USER_AGENT));
+    headers.push(("Accept".into(), "application/json".into()));
+    headers.push((
+        "Content-Type".into(),
+        "application/json; charset=utf-8".into(),
+    ));
+    headers.push(("Content-Encoding".into(), "gzip".into()));
+    Upstream::new(ctx.up.clone())
+        .raw(&UpstreamRequestSpec {
+            mode: UpstreamMode::DeviceSigned,
+            method: Some("POST".into()),
+            raw_url: Some(signed.url),
+            body: Some(compressed),
+            headers,
+            pin_device: device.device_id,
+            sign_opts: skip_all,
+            ..Default::default()
+        })
+        .await
 }
 
 /// Queries the phoenix multi_video_model endpoint.
@@ -412,6 +579,66 @@ fn decrypt_variant_entry(
     Some((u, derive_spade_content_key(spade_a)))
 }
 
+/// Picks the requested quality tier out of the variant list.
+///
+/// The list is ordered best-first, so an empty request keeps the default
+/// (the first row) and an unknown tier returns `None`, which leaves the
+/// caller's default pick in place.
+fn pick_variant(variants: &[Value], wanted: &str) -> Option<(String, Vec<u8>)> {
+    if wanted.is_empty() {
+        return None;
+    }
+    for row in variants {
+        let name = row.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        if !name.eq_ignore_ascii_case(wanted) {
+            continue;
+        }
+        let Some(url) = row.get("url").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if url.is_empty() {
+            continue;
+        }
+        let key = row
+            .get("key_hex")
+            .and_then(|v| v.as_str())
+            .and_then(|hex_str| hex::decode(hex_str).ok())
+            .unwrap_or_default();
+        return Some((url.to_string(), key));
+    }
+    None
+}
+
+/// The display name of the tier a given stream belongs to, or an empty string
+/// when the stream is not one of the listed tiers.
+///
+/// The CDN URLs are signed with a timestamp, so the same tier yields a
+/// different URL string on every call and a URL comparison can never match
+/// the picked row. The content key is derived from the variant entry itself
+/// and is stable, so it is the reliable identity of a tier.
+fn selected_quality_name(variants: &[Value], url: &str, key: &[u8]) -> String {
+    let key_hex = hex::encode(key);
+    for row in variants {
+        if row.get("url").and_then(|v| v.as_str()) == Some(url) {
+            return row
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+        }
+    }
+    for row in variants {
+        if row.get("key_hex").and_then(|v| v.as_str()) == Some(key_hex.as_str()) {
+            return row
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+        }
+    }
+    String::new()
+}
+
 /// Display name for a variant height, mirroring the official mapping
 /// (`zj3/b.java:76-99`): 360P/480P/540P/720P/1080P. The official panel maps
 /// TwoK/FourK to an empty label, but the engine enum carries them
@@ -571,11 +798,39 @@ pub(crate) fn decode_video_model_str(s: &str) -> Option<Map<String, Value>> {
     }
 }
 
-fn video_models(data: &Map<String, Value>) -> impl Iterator<Item = Map<String, Value>> + '_ {
-    data.get("video_model")
-        .into_iter()
-        .chain(data.values().filter_map(|item| item.get("video_model")))
-        .filter_map(decode_video_model)
+/// Every `video_model` carried by an upstream payload.
+///
+/// The legacy shortplay/phoenix gates put the model at `data.video_model` or
+/// `data.<entry>.video_model`. The signed V5 gate nests it one level deeper —
+/// `data.video_model_data.<video_id>.video_model` (a JSON string) — and the
+/// audio host uses `data.video_model_datas[].video_model`.
+fn video_models(data: &Map<String, Value>) -> Vec<Map<String, Value>> {
+    let mut out = Vec::new();
+    let mut take = |value: Option<&Value>| {
+        if let Some(model) = value.and_then(decode_video_model) {
+            out.push(model);
+        }
+    };
+    take(data.get("video_model"));
+    for item in data.values() {
+        take(item.get("video_model"));
+    }
+    for key in ["video_model_data", "video_model_datas"] {
+        match data.get(key) {
+            Some(Value::Object(map)) => {
+                for item in map.values() {
+                    take(item.get("video_model"));
+                }
+            }
+            Some(Value::Array(list)) => {
+                for item in list {
+                    take(item.get("video_model"));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn decode_video_model(v: &Value) -> Option<Map<String, Value>> {
@@ -1093,6 +1348,7 @@ async fn unsigned_get(ctx: &Ctx, url: &str, user_agent: &str) -> Option<Vec<u8>>
         headers: vec![("User-Agent".to_string(), user_agent.to_string())],
         no_sign: true,
         pin: None,
+        sign_opts: Default::default(),
     };
     match ctx.up.do_request(&req).await {
         Ok((body, _)) => Some(body),
@@ -1196,6 +1452,7 @@ async fn download_and_save(
     video_id: &str,
     video_url: &str,
     content_key: &[u8],
+    quality: &str,
 ) -> Result<String, String> {
     let _guard = VIDEO_CACHE_LOCK.lock().await;
 
@@ -1218,7 +1475,18 @@ async fn download_and_save(
         }
     }
 
-    let filename = format!("{video_id}{ext}");
+    // Different tiers are different files: the default pick and an explicit
+    // 480P request must not share one cache entry, or switching quality would
+    // keep serving the previous tier.
+    let tier = quality
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>();
+    let filename = if tier.is_empty() {
+        format!("{video_id}{ext}")
+    } else {
+        format!("{video_id}_{tier}{ext}")
+    };
     let fp = Path::new(&src_dir).join(&filename);
 
     if let Ok(info) = std::fs::metadata(&fp) {

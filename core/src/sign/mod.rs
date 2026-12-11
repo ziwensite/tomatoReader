@@ -11,6 +11,7 @@ pub mod ladon;
 pub mod protobuf;
 pub mod simon;
 pub mod sm3;
+pub mod v5;
 
 use md5::{Digest, Md5};
 use rand::Rng;
@@ -90,6 +91,9 @@ impl Manager {
         ladon_random: [u8; 4],
         argus_rand: Option<i32>,
     ) -> Vec<(String, String)> {
+        if opt.skip_all {
+            return Vec::new();
+        }
         let aid = self.aid_from_query(query_string);
 
         let mut stub_hex = String::new();
@@ -157,6 +161,8 @@ pub struct HeaderOpts {
     pub skip_stub: bool,
     /// Sets Argus bean field 16 when non-empty.
     pub install_id_field16: String,
+    /// Suppresses every legacy header; used when a caller supplies V5 headers.
+    pub skip_all: bool,
 }
 
 /// Go's `url.Values.Get` on a raw query string.

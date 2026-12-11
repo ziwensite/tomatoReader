@@ -92,6 +92,14 @@
             cursor: pointer;
         }
 
+        .icon-btn:disabled {
+            opacity: 0.4;
+            cursor: default;
+            transform: none;
+            border-color: var(--line);
+            background: transparent;
+        }
+
         .icon-btn:hover,
         .choice-btn:hover {
             transform: translateY(-1px);
@@ -251,7 +259,9 @@
             align-items: center;
             margin-bottom: 10px;
             padding: 0 2px;
-            min-height: 40px;
+            /* Fixed height: the top bar of the four reader pages must be
+             * exactly the same, so switching pages never shifts the body. */
+            height: 40px;
         }
 
         .reader-meta-left,
@@ -363,6 +373,19 @@
             margin: 1.4em 0 .8em;
         }
 
+        /* The chapter title also arrives as a plain paragraph, so the reader
+         * tags it on render. It must read as a heading, not as body copy. */
+        .reader-content .reader-chapter-heading {
+            text-indent: 0;
+            text-align-last: center;
+            text-align: center;
+            font-weight: 700;
+            font-size: 1.42em;
+            line-height: 1.5;
+            letter-spacing: .02em;
+            margin: .1em 0 1.5em;
+        }
+
         .reader-content blockquote {
             margin: 1em 0;
             padding: .5em 1em;
@@ -396,22 +419,152 @@
             min-height: 0;
             width: 100%;
             margin: 0;
-            overflow-x: auto;
-            overflow-y: hidden;
+            overflow: hidden;
             scrollbar-width: none;
             -ms-overflow-style: none;
-            transition: opacity .14s ease;
         }
 
-        body.page-mode .reader-surface.is-turning {
-            opacity: .62;
+        /* --- page turn animations -----------------------------------------
+         * The animation stays on the reader surface, not on the content
+         * scroller: the content block can be tens of thousands of pixels wide,
+         * and transforming it would force the compositor to rasterize a layer
+         * of that size. The "slide" mode uses the browser's own smooth scroll.
+         */
+        body.page-mode .reader-surface.anim-fade {
+            animation: pcPageFade .28s ease-out;
+        }
+
+        body.page-mode .reader-surface.anim-curl-next {
+            transform-origin: left center;
+            animation: pcPageCurlNext .38s cubic-bezier(.22, .61, .36, 1);
+        }
+
+        body.page-mode .reader-surface.anim-curl-prev {
+            transform-origin: right center;
+            animation: pcPageCurlPrev .38s cubic-bezier(.22, .61, .36, 1);
+        }
+
+        /* "翻书": a harder, deeper swing than 卷页, with a shadowed face that
+         * brightens as the page settles — reads as a leaf flipping over. */
+        body.page-mode .reader-surface.anim-book-next {
+            transform-origin: left center;
+            animation: pcPageBookNext .48s cubic-bezier(.2, .72, .26, 1);
+        }
+
+        body.page-mode .reader-surface.anim-book-prev {
+            transform-origin: right center;
+            animation: pcPageBookPrev .48s cubic-bezier(.2, .72, .26, 1);
+        }
+
+        /* "水波纹": a wavy front sweeps across the page and the text appears
+         * behind it — right to left going forward, left to right going back.
+         * The front is a mask, so only its alpha is animated and the page is
+         * never covered by a drawn shape.
+         *
+         * Geometry: the mask image is twice the surface width, so one viewBox
+         * unit is width/200 while the height maps onto the full box. Four
+         * crests run down the page and peak around ±40px on a 1000px page;
+         * a wider excursion (the first draft used ±160px) reads as a diagonal
+         * fade instead of a ripple. The blur is horizontal only
+         * (`stdDeviation='2 0'`), which feathers the front like a wet edge
+         * without softening the top and bottom of the page. */
+        body.page-mode .reader-surface.anim-ripple-next,
+        body.page-mode .reader-surface.anim-ripple-prev {
+            mask-repeat: no-repeat;
+            mask-size: 200% 100%;
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-size: 200% 100%;
+        }
+
+        body.page-mode .reader-surface.anim-ripple-next {
+            mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='b'%3E%3CfeGaussianBlur stdDeviation='2 0'/%3E%3C/filter%3E%3C/defs%3E%3Cpath filter='url(%23b)' fill='%23fff' d='M200 0 Q216 12.5 200 25 Q184 37.5 200 50 Q216 62.5 200 75 Q184 87.5 200 100 Q216 112.5 200 125 Q184 137.5 200 150 Q216 162.5 200 175 Q184 187.5 200 200 L400 200 L400 0 Z'/%3E%3C/svg%3E");
+            -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='b'%3E%3CfeGaussianBlur stdDeviation='2 0'/%3E%3C/filter%3E%3C/defs%3E%3Cpath filter='url(%23b)' fill='%23fff' d='M200 0 Q216 12.5 200 25 Q184 37.5 200 50 Q216 62.5 200 75 Q184 87.5 200 100 Q216 112.5 200 125 Q184 137.5 200 150 Q216 162.5 200 175 Q184 187.5 200 200 L400 200 L400 0 Z'/%3E%3C/svg%3E");
+            animation: pcPageRippleNext .52s cubic-bezier(.33, .12, .3, 1) both;
+        }
+
+        body.page-mode .reader-surface.anim-ripple-prev {
+            mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='b'%3E%3CfeGaussianBlur stdDeviation='2 0'/%3E%3C/filter%3E%3C/defs%3E%3Cpath filter='url(%23b)' fill='%23fff' d='M200 0 Q184 12.5 200 25 Q216 37.5 200 50 Q184 62.5 200 75 Q216 87.5 200 100 Q184 112.5 200 125 Q216 137.5 200 150 Q184 162.5 200 175 Q216 187.5 200 200 L0 200 L0 0 Z'/%3E%3C/svg%3E");
+            -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='b'%3E%3CfeGaussianBlur stdDeviation='2 0'/%3E%3C/filter%3E%3C/defs%3E%3Cpath filter='url(%23b)' fill='%23fff' d='M200 0 Q184 12.5 200 25 Q216 37.5 200 50 Q184 62.5 200 75 Q216 87.5 200 100 Q184 112.5 200 125 Q216 137.5 200 150 Q184 162.5 200 175 Q216 187.5 200 200 L0 200 L0 0 Z'/%3E%3C/svg%3E");
+            animation: pcPageRipplePrev .52s cubic-bezier(.33, .12, .3, 1) both;
+        }
+
+        @keyframes pcPageFade {
+            from { opacity: .28; }
+            to { opacity: 1; }
+        }
+
+        @keyframes pcPageCurlNext {
+            from { transform: perspective(1400px) rotateY(-58deg); opacity: .45; }
+            to { transform: perspective(1400px) rotateY(0deg); opacity: 1; }
+        }
+
+        @keyframes pcPageCurlPrev {
+            from { transform: perspective(1400px) rotateY(58deg); opacity: .45; }
+            to { transform: perspective(1400px) rotateY(0deg); opacity: 1; }
+        }
+
+        @keyframes pcPageBookNext {
+            from {
+                transform: perspective(1900px) rotateY(-76deg) rotateX(5deg) scale(.98);
+                filter: brightness(.62);
+                opacity: .6;
+            }
+            55% { filter: brightness(.88); }
+            to {
+                transform: perspective(1900px) rotateY(0deg) rotateX(0deg) scale(1);
+                filter: brightness(1);
+                opacity: 1;
+            }
+        }
+
+        @keyframes pcPageBookPrev {
+            from {
+                transform: perspective(1900px) rotateY(76deg) rotateX(5deg) scale(.98);
+                filter: brightness(.62);
+                opacity: .6;
+            }
+            55% { filter: brightness(.88); }
+            to {
+                transform: perspective(1900px) rotateY(0deg) rotateX(0deg) scale(1);
+                filter: brightness(1);
+                opacity: 1;
+            }
+        }
+
+        /* The mask offset is the only animated property: no transform or
+         * filter is applied to the content scroller, so the columns keep
+         * compositing exactly as they do without an animation. */
+        @keyframes pcPageRippleNext {
+            from { mask-position: 0% 0; -webkit-mask-position: 0% 0; }
+            to { mask-position: 100% 0; -webkit-mask-position: 100% 0; }
+        }
+
+        @keyframes pcPageRipplePrev {
+            from { mask-position: 100% 0; -webkit-mask-position: 100% 0; }
+            to { mask-position: 0% 0; -webkit-mask-position: 0% 0; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            body.page-mode .reader-surface.anim-fade,
+            body.page-mode .reader-surface.anim-curl-next,
+            body.page-mode .reader-surface.anim-curl-prev,
+            body.page-mode .reader-surface.anim-book-next,
+            body.page-mode .reader-surface.anim-book-prev,
+            body.page-mode .reader-surface.anim-ripple-next,
+            body.page-mode .reader-surface.anim-ripple-prev {
+                animation: none;
+            }
+
+            /* Without its animation the mask would hide the page, so the
+             * reduced-motion path drops the wipe entirely. */
+            body.page-mode .reader-surface.anim-ripple-next,
+            body.page-mode .reader-surface.anim-ripple-prev {
+                mask-image: none;
+                -webkit-mask-image: none;
+            }
         }
 
         .setting-row[hidden] {
-            display: none;
-        }
-
-        body.page-mode .reader-surface::-webkit-scrollbar {
             display: none;
         }
 
@@ -422,6 +575,14 @@
             height: 100%;
             column-width: var(--page-width, 720px);
             column-gap: 48px;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        body.page-mode .reader-content::-webkit-scrollbar {
+            display: none;
         }
 
         body.page-mode .reader-content p,
@@ -631,6 +792,12 @@
                     </div>
                     <div class="reader-meta-right">
                         <div class="reader-actions" id="readerActions">
+                            <button class="icon-btn" type="button" id="prevChapterBtn" aria-label="上一章" title="上一章">
+                                <i class="fas fa-chevron-left"></i>
+                            </button>
+                            <button class="icon-btn" type="button" id="nextChapterBtn" aria-label="下一章" title="下一章">
+                                <i class="fas fa-chevron-right"></i>
+                            </button>
                             <button class="icon-btn" type="button" id="importBookBtn" aria-label="导入本地电子书" title="导入本地 TXT / MD / HTML / EPUB / AZW3 / MOBI">
                                 <i class="fas fa-file-import"></i>
                             </button>
@@ -646,14 +813,14 @@
                                     <button type="button" data-format="md">Markdown</button>
                                 </div>
                             </div>
-                            <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题">
-                                <i class="fas fa-moon"></i>
-                            </button>
                             <button class="icon-btn" type="button" onclick="togglePanel('tocPanel')" aria-label="目录">
                                 <i class="fas fa-list-ul"></i>
                             </button>
                             <button class="icon-btn" type="button" data-pc-settings onclick="togglePanel('settingsPanel')" aria-label="设置">
                                 <i class="fas fa-sliders-h"></i>
+                            </button>
+                            <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题">
+                                <i class="fas fa-moon"></i>
                             </button>
                         </div>
                     </div>
@@ -680,6 +847,19 @@
                             <button class="choice-btn" type="button" data-page-layout="spread">双页并排</button>
                         </div>
                         <p class="setting-hint">方向键、点击左右边缘或滚轮翻页；到章末自动进入下一章。</p>
+                    </div>
+
+                    <div class="setting-row">
+                        <label>翻页动画</label>
+                        <div class="choice-group" id="pageAnimationChoiceGroup">
+                            <button class="choice-btn" type="button" data-page-animation="none">无</button>
+                            <button class="choice-btn" type="button" data-page-animation="fade">淡入</button>
+                            <button class="choice-btn" type="button" data-page-animation="slide">滑动</button>
+                            <button class="choice-btn" type="button" data-page-animation="curl">卷页</button>
+                            <button class="choice-btn" type="button" data-page-animation="book">翻书</button>
+                            <button class="choice-btn" type="button" data-page-animation="ripple">水波纹</button>
+                        </div>
+                        <p class="setting-hint">滑动使用浏览器平滑滚动；无之外的其余动画都会立即定位新页并播放过渡效果。</p>
                     </div>
 
                     <div class="setting-row">
@@ -863,10 +1043,15 @@
             relaxed: { fontSize: 22, lineHeight: 2.3, paragraphGap: 1.8, indent: 0, letterSpacing: 0.03, fontWeight: 400, readerWidth: 640, padding: 56, imageWidth: 100, textAlign: "left" },
             classic: { fontSize: 21, lineHeight: 2.0, paragraphGap: 1.2, indent: 2, letterSpacing: 0.05, fontWeight: 400, readerWidth: 680, padding: 48, imageWidth: 100, textAlign: "justify" }
         };
+        // The animation modes the reader offers. "slide" is the browser's
+        // own smooth scroll (the columns move sideways), the others are
+        // CSS keyframes played on the scrolling surface.
+        const PAGE_ANIMATIONS = ["none", "fade", "slide", "curl", "book", "ripple"];
         const READER_DEFAULTS = {
             fontSize: 20, lineHeight: 1.9, paragraphGap: 1.15, indent: 2,
             letterSpacing: 0, fontWeight: 400, readerWidth: 720, padding: 42,
             imageWidth: 100, textAlign: "justify", pageLayout: "single",
+            pageAnimation: "fade",
             lightBackground: "#ffffff", lightText: "#1f2937",
             darkBackground: "#161d27", darkText: "#edf2f9",
             fontFamily: "serif", customFontName: ""
@@ -905,6 +1090,8 @@
         const overlayEl = document.getElementById("overlay");
         const readerMetaEl = document.getElementById("readerMeta");
         const themeToggleBtn = document.getElementById("themeToggle");
+        const prevChapterBtn = document.getElementById("prevChapterBtn");
+        const nextChapterBtn = document.getElementById("nextChapterBtn");
         const fontSizeInput = document.getElementById("fontSizeInput");
         const lineHeightInput = document.getElementById("lineHeightInput");
         const paragraphGapInput = document.getElementById("paragraphGapInput");
@@ -924,6 +1111,7 @@
         const fontFamilyChoiceGroup = document.getElementById("fontFamilyChoiceGroup");
         const textAlignChoiceGroup = document.getElementById("textAlignChoiceGroup");
         const pageLayoutChoiceGroup = document.getElementById("pageLayoutChoiceGroup");
+        const pageAnimationChoiceGroup = document.getElementById("pageAnimationChoiceGroup");
         const presetChoiceGroup = document.getElementById("presetChoiceGroup");
         const colorPresetChoiceGroup = document.getElementById("colorPresetChoiceGroup");
         const customFontInput = document.getElementById("customFontInput");
@@ -955,6 +1143,7 @@
                     imageWidth: num(saved.imageWidth, d.imageWidth, 40, 100),
                     textAlign: ["justify", "left", "center", "right"].includes(saved.textAlign) ? saved.textAlign : d.textAlign,
                     pageLayout: ["single", "spread"].includes(saved.pageLayout) ? saved.pageLayout : d.pageLayout,
+                    pageAnimation: PAGE_ANIMATIONS.includes(saved.pageAnimation) ? saved.pageAnimation : d.pageAnimation,
                     fontFamily: (READER_FONTS[saved.fontFamily] || (saved.customFontName && saved.fontFamily === saved.customFontName))
                         ? saved.fontFamily : d.fontFamily,
                     customFontName: typeof saved.customFontName === "string" ? saved.customFontName : "",
@@ -1057,19 +1246,55 @@
                 : `第 ${pageIndex + 1}/${pageCount} 页`;
         }
 
+        const ANIMATION_CLASSES = [
+            "anim-fade",
+            "anim-curl-next", "anim-curl-prev",
+            "anim-book-next", "anim-book-prev",
+            "anim-ripple-next", "anim-ripple-prev"
+        ];
+        const ANIMATION_CLASS_FOR = {
+            fade: () => "anim-fade",
+            curl: direction => direction >= 0 ? "anim-curl-next" : "anim-curl-prev",
+            book: direction => direction >= 0 ? "anim-book-next" : "anim-book-prev",
+            ripple: direction => direction >= 0 ? "anim-ripple-next" : "anim-ripple-prev"
+        };
+        const ANIMATION_DURATION = { fade: 320, curl: 400, book: 500, ripple: 520 };
+
+        function playTurnAnimation(mode, direction) {
+            readerSurface.classList.remove(...ANIMATION_CLASSES);
+            if (!mode || mode === "none" || mode === "slide") {
+                return;
+            }
+            const classFor = ANIMATION_CLASS_FOR[mode];
+            if (!classFor) {
+                return;
+            }
+            window.clearTimeout(turnTimer);
+            // Force a style flush so the same animation can replay when two
+            // turns run back to back; without it the class never "changes".
+            void readerSurface.offsetWidth;
+            readerSurface.classList.add(classFor(direction));
+            turnTimer = window.setTimeout(() => {
+                readerSurface.classList.remove(...ANIMATION_CLASSES);
+            }, ANIMATION_DURATION[mode] || 420);
+        }
+
         function goToPage(index, smooth = false) {
             if (!isPageMode()) return;
             refreshPageCount();
             let next = Math.max(0, Math.min(index, pageCount - 1));
             if (pageStep() === 2) next = Math.floor(next / 2) * 2;
             const changed = next !== pageIndex;
+            const direction = next >= pageIndex ? 1 : -1;
             pageIndex = next;
+            const animation = readerSettings.pageAnimation || "none";
             if (smooth && changed) {
-                readerSurface.classList.add("is-turning");
-                window.clearTimeout(turnTimer);
-                turnTimer = window.setTimeout(() => readerSurface.classList.remove("is-turning"), 160);
+                playTurnAnimation(animation, direction);
             }
-            readerSurface.scrollTo({ left: pageIndex * pageStride(), behavior: smooth ? "smooth" : "auto" });
+            // The slide mode relies on the native smooth scroll; the keyframe
+            // modes must not fight it, so they jump and animate instead.
+            const behavior = animation === "slide" && smooth ? "smooth" : "auto";
+            contentEl.scrollTo({ left: pageIndex * pageStride(), behavior });
             updateProgress();
             savePage();
         }
@@ -1115,7 +1340,7 @@
             invalidatePageCache();
             if (page) schedulePagination("restore");
             else {
-                readerSurface.scrollLeft = 0;
+                contentEl.scrollLeft = 0;
                 updateProgress();
             }
         }
@@ -1247,6 +1472,7 @@
             syncChoice(fontFamilyChoiceGroup, "fontFamily", readerSettings.fontFamily);
             syncChoice(textAlignChoiceGroup, "align", readerSettings.textAlign);
             syncChoice(pageLayoutChoiceGroup, "pageLayout", readerSettings.pageLayout);
+            syncChoice(pageAnimationChoiceGroup, "pageAnimation", readerSettings.pageAnimation);
             syncChoice(presetChoiceGroup, "preset", currentPreset);
             syncChoice(colorPresetChoiceGroup, "colorPreset", currentColorPreset);
 
@@ -1362,7 +1588,11 @@
             return line;
         }
 
-        function normalizeTextParagraphs(text, title) {
+        // `keepTitle` decides whether a leading paragraph that repeats the
+        // chapter title survives. The reader keeps it (the chapter title is
+        // part of the body the upstream delivered); the exporters drop it,
+        // because they write the chapter title as their own heading.
+        function normalizeTextParagraphs(text, title, keepTitle = false) {
             const paragraphs = String(text || "")
                 .replace(/\r/g, "")
                 .replace(/<br\s*\/?>/gi, "\n")
@@ -1372,6 +1602,9 @@
                 .map(cleanParagraphBySource)
                 .filter(Boolean);
 
+            if (keepTitle) {
+                return paragraphs;
+            }
             const normalizedTitle = String(title || "").replace(/\s+/g, "");
             while (paragraphs.length) {
                 const first = paragraphs[0].replace(/\s+/g, "");
@@ -1387,6 +1620,15 @@
             return paragraphs;
         }
 
+        // The body may open with the chapter title as its own paragraph (plain
+        // text) or heading (HTML). Tag it so CSS can set it as a heading; the
+        // export path instead drops the paragraph, so this never leaks there.
+        function matchesChapterTitle(text, title) {
+            const body = String(text || "").replace(/\s+/g, "");
+            const heading = String(title || "").replace(/\s+/g, "");
+            return Boolean(body) && body === heading;
+        }
+
         function renderHTMLContent(html, title) {
             const parser = new DOMParser();
             const doc = parser.parseFromString(html, "text/html");
@@ -1397,14 +1639,15 @@
                 if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) {
                     return;
                 }
-                if (node.nodeType === Node.ELEMENT_NODE && /^h1$/i.test(node.nodeName)) {
-                    const heading = node.textContent.replace(/\s+/g, "");
-                    if (heading && heading === title.replace(/\s+/g, "")) {
-                        return;
-                    }
-                }
+                // The chapter title stays in the body: upstream ships it as
+                // the first heading, and the reader is expected to show it.
                 fragment.appendChild(safeChapterNode(node));
             });
+
+            const first = fragment.firstElementChild;
+            if (first && (/^h[1-6]$/i.test(first.tagName) || matchesChapterTitle(first.textContent, title))) {
+                first.classList.add("reader-chapter-heading");
+            }
 
             contentEl.innerHTML = "";
             if (!fragment.childNodes.length) {
@@ -1439,20 +1682,23 @@
         }
 
         function renderTextContent(text, title) {
-            const paragraphs = normalizeTextParagraphs(text, title);
+            const paragraphs = normalizeTextParagraphs(text, title, true);
             contentEl.innerHTML = "";
             if (!paragraphs.length) {
                 contentEl.innerHTML = '<p class="reader-empty">这一章暂时没有可显示的正文内容。</p>';
                 return;
             }
-            paragraphs.forEach(paragraph => {
+            paragraphs.forEach((paragraph, index) => {
                 const p = document.createElement("p");
                 p.textContent = paragraph;
+                if (index === 0 && matchesChapterTitle(paragraph, title)) {
+                    p.className = "reader-chapter-heading";
+                }
                 contentEl.appendChild(p);
             });
         }
 
-        function renderChapter(chapter) {
+        function renderChapter(chapter, restorePage = true) {
             const content = chapter.content || "";
             // Only use the HTML pipeline when real block-level markup is present.
             // Plain text (even from 番茄 source) must go through the paragraph
@@ -1468,7 +1714,7 @@
             chapterTitleEl.textContent = chapter.title;
             updateProgress();
             document.title = `${chapter.title} - 章节阅读`;
-            schedulePagination("restore");
+            schedulePagination(restorePage ? "restore" : "reset");
         }
 
         function updateNavigationState() {
@@ -1476,6 +1722,14 @@
             document.querySelectorAll(".toc-item").forEach((button, index) => {
                 button.classList.toggle("active", index === currentIndex);
             });
+            // The top bar carries the chapter pair, so it has to know when
+            // there is nothing left in either direction.
+            if (prevChapterBtn) {
+                prevChapterBtn.disabled = currentIndex <= 0;
+            }
+            if (nextChapterBtn) {
+                nextChapterBtn.disabled = currentIndex >= chapterList.length - 1;
+            }
         }
 
         function setMemoryCache(key, value) {
@@ -1508,7 +1762,7 @@
                 button.textContent = chapter.title;
                 button.onclick = () => {
                     closePanels();
-                    goToIndex(index);
+                    goToIndex(index, false);
                 };
                 tocListEl.appendChild(button);
             });
@@ -1534,14 +1788,14 @@
             renderTOC();
         }
 
-        async function loadChapter() {
+        async function loadChapter(restorePage = true) {
             const generation = ++chapterGeneration;
             updateNavigationState();
             // Local books render straight from memory — no API call.
             if (localBook) {
                 const local = localBook.chapters[currentIndex];
                 if (!local) return;
-                renderChapter({ title: local.title, content: local.content });
+                renderChapter({ title: local.title, content: local.content }, restorePage);
                 updateNavigationState();
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 return;
@@ -1561,7 +1815,7 @@
                     setMemoryCache(cacheKey, chapter);
                 }
                 if (generation !== chapterGeneration) return;
-                renderChapter(chapter);
+                renderChapter(chapter, restorePage);
                 rememberLastChapter();
                 updateNavigationState();
                 updateURL();
@@ -1572,13 +1826,13 @@
             }
         }
 
-        async function goToIndex(index) {
+        async function goToIndex(index, restorePage = true) {
             if (index < 0 || index >= chapterList.length) {
                 return;
             }
             currentIndex = index;
             itemId = chapterList[index].id;
-            await loadChapter();
+            await loadChapter(restorePage);
         }
 
         function togglePanel(panelId) {
@@ -1722,6 +1976,16 @@
             const button = event.target.closest(".choice-btn");
             if (!button) return;
             readerSettings.pageLayout = button.dataset.pageLayout;
+            saveReaderSettings();
+            applyReaderSettings();
+        });
+
+        pageAnimationChoiceGroup?.addEventListener("click", event => {
+            const button = event.target.closest(".choice-btn");
+            if (!button) return;
+            const mode = button.dataset.pageAnimation;
+            if (!PAGE_ANIMATIONS.includes(mode)) return;
+            readerSettings.pageAnimation = mode;
             saveReaderSettings();
             applyReaderSettings();
         });
@@ -1871,6 +2135,15 @@
         });
 
         document.getElementById("resetSettingsBtn").addEventListener("click", resetSettings);
+
+        // The top bar carries the chapter pair, like the comic and drama
+        // pages do: chevrons on either side of the title area.
+        if (prevChapterBtn) {
+            prevChapterBtn.addEventListener("click", () => goToIndex(currentIndex - 1));
+        }
+        if (nextChapterBtn) {
+            nextChapterBtn.addEventListener("click", () => goToIndex(currentIndex + 1));
+        }
 
         const importBookBtn = document.getElementById("importBookBtn");
         const importBookInput = document.getElementById("importBookInput");

@@ -116,13 +116,24 @@ body[data-pc-chrome="immersive"][data-pc-sidebar="collapsed"] {
     padding-left: var(--pc-sidebar-min);
 }
 
-/* The text reader is a pure reading surface: no rail at all, so the page can
- * centre its content on the full window width. */
-body[data-pc-page="read"] {
+/* The immersive pages are pure reading/media surfaces: no rail at all, so the
+ * content can centre itself on the full window width. Immersive pages default
+ * to a collapsed sidebar; that rule carries two attributes, so it would
+ * otherwise win here and leave a gutter for a sidebar that is display:none.
+ *
+ * The text reader and the three media surfaces (audio, comic, drama) share
+ * this contract: the page owns the whole viewport. */
+body[data-pc-page="read"][data-pc-chrome="immersive"],
+body[data-pc-page="listen"][data-pc-chrome="immersive"],
+body[data-pc-page="comic"][data-pc-chrome="immersive"],
+body[data-pc-page="video"][data-pc-chrome="immersive"] {
     padding-left: 0;
 }
 
-body[data-pc-page="read"] #pc-sidebar {
+body[data-pc-page="read"] #pc-sidebar,
+body[data-pc-page="listen"] #pc-sidebar,
+body[data-pc-page="comic"] #pc-sidebar,
+body[data-pc-page="video"] #pc-sidebar {
     display: none;
 }
 

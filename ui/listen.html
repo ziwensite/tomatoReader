@@ -102,7 +102,9 @@
             align-items: center;
             margin-bottom: 10px;
             padding: 0 2px;
-            min-height: 40px;
+            /* Fixed height: the top bar of the four reader pages must be
+             * exactly the same, so switching pages never shifts the body. */
+            height: 40px;
         }
 
         .reader-meta-left,
@@ -115,6 +117,7 @@
 
         .reader-meta-left {
             flex: 1 1 auto;
+            transition: opacity .18s ease, transform .18s ease;
         }
 
         .reader-meta-right {
@@ -125,6 +128,18 @@
             display: flex;
             align-items: center;
             gap: 8px;
+            transition: opacity .18s ease, transform .18s ease;
+        }
+
+        /* Same idle-hide contract as read.html: the page keeps only the
+         * content, and the shell asks for the controls back when the pointer
+         * returns to the top edge. The footer stays: it carries the progress
+         * and the track title, which the reader keeps visible too. */
+        body.chrome-hidden .reader-actions,
+        body.chrome-hidden .reader-meta-left {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(-6px);
         }
 
         .title-group {
@@ -204,6 +219,13 @@
             color: var(--text);
             cursor: pointer;
             transition: transform .16s ease, background .16s ease, border-color .16s ease;
+        }
+
+        .icon-btn:disabled {
+            opacity: 0.4;
+            cursor: default;
+            transform: none;
+            background: var(--card-strong);
         }
 
         .icon-btn:hover {
@@ -432,21 +454,51 @@
             display: none;
         }
 
-        .tts-line {
-            display: flex;
-            gap: 10px;
-            align-items: flex-start;
-            margin-top: 12px;
-            padding: 12px 14px;
-            border: 1px solid var(--line);
-            border-radius: 9px;
-            background: var(--card-soft, rgba(255, 255, 255, 0.56));
-            font-size: 14px;
-            line-height: 1.7;
-            min-height: 62px;
+        /* The reading script takes the space under the player down to the
+         * bottom of the card, and only the script itself scrolls. */
+        .tts-script {
+            display: none;
         }
 
-        .tts-line .tag {
+        body.has-script .reader-surface {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        body.has-script .reader-content.player {
+            flex: none;
+        }
+
+        body.has-script .cover {
+            width: 88px;
+            margin: 0 auto 10px;
+        }
+
+        body.has-script .player audio {
+            margin: 8px 0 10px;
+        }
+
+        body.has-script .tts-script:not([hidden]) {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-height: 0;
+            margin-top: 8px;
+            padding-top: 10px;
+            border-top: 1px solid var(--line);
+            text-align: left;
+        }
+
+        .tts-script-head {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .tts-script-head .tag {
             flex: none;
             font-size: 12px;
             color: var(--accent);
@@ -455,12 +507,41 @@
             padding: 1px 7px;
         }
 
-        .tts-line .reading {
-            color: var(--text);
+        .tts-script-meta {
+            color: var(--text-soft);
+            font-size: 12px;
         }
 
-        .tts-line .reading.pending {
-            color: var(--text-soft);
+        .tts-script-body {
+            position: relative;
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            font-size: 15px;
+            line-height: 1.9;
+        }
+
+        /* The colour follows the reading: what was read recedes, the sentence
+         * being read stands out, what is still to come stays plain. */
+        .tts-segment {
+            margin: 0 0 10px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            transition: color .18s ease, background-color .18s ease;
+        }
+
+        .tts-segment.pending {
+            color: var(--reader-text);
+        }
+
+        .tts-segment.read {
+            color: var(--reader-muted);
+        }
+
+        .tts-segment.current {
+            color: var(--accent);
+            font-weight: 700;
+            background: var(--accent-soft);
         }
     </style>
     <link rel="stylesheet" href="/assets/pc.css">
@@ -471,7 +552,7 @@
     <div class="app-shell">
         <div class="layout">
             <section class="reader-card">
-                <div class="reader-meta">
+                <div class="reader-meta" id="chromeTopbar">
                     <div class="reader-meta-left">
                         <button class="icon-btn" type="button" onclick="history.back()" aria-label="返回"><i class="fas fa-arrow-left"></i></button>
                         <div class="title-group">
@@ -480,28 +561,38 @@
                     </div>
                     <div class="reader-meta-right">
                         <div class="reader-actions">
-                            <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
+                            <button class="icon-btn" type="button" id="prevBtn" aria-label="上一章" title="上一章"><i class="fas fa-chevron-left"></i></button>
+                            <button class="icon-btn" type="button" id="nextBtn" aria-label="下一章" title="下一章"><i class="fas fa-chevron-right"></i></button>
                             <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
+                            <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
                             <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题"><i class="fas fa-moon"></i></button>
                         </div>
                     </div>
                 </div>
-                <div class="reader-surface">
+                <div class="reader-surface" id="readerSurface">
                     <div class="reader-content player">
                         <img class="cover" id="bookCover" alt="封面">
                         <audio id="audioPlayer" controls preload="none"></audio>
-                        <div class="tts-line" id="ttsLine" hidden>
-                            <span class="tag">朗读</span>
-                            <span class="reading" id="ttsText"></span>
-                        </div>
                         <div class="controls">
-                            <button class="btn" type="button" id="prevBtn"><i class="fas fa-backward-step"></i> 上一章</button>
+                            <!-- Chapter navigation lives in the top bar (the
+                                 chevron pair), so the stage keeps only the
+                                 playback controls. -->
                             <button class="btn primary" type="button" id="playBtn"><i class="fas fa-play"></i> 播放</button>
-                            <button class="btn" type="button" id="nextBtn">下一章 <i class="fas fa-forward-step"></i></button>
+                            <button class="btn" type="button" id="restartBtn" disabled><i class="fas fa-undo"></i> 从头播放</button>
                         </div>
                     </div>
+                    <!-- The timed script the upstream hands back: it fills the
+                         space down to the bottom of the card and follows the
+                         reading. -->
+                    <div class="tts-script" id="ttsScript" hidden>
+                        <div class="tts-script-head">
+                            <span class="tag">朗读</span>
+                            <span class="tts-script-meta" id="ttsMeta"></span>
+                        </div>
+                        <div class="tts-script-body" id="ttsScriptBody"></div>
+                    </div>
                 </div>
-                <div class="reader-footer">
+                <div class="reader-footer" id="chromeBottomBar">
                     <span id="readerProgress"></span>
                     <span id="bookInfo">正在读取书籍信息</span>
                     <span id="playerStatus">准备就绪</span>
@@ -565,6 +656,7 @@
 
         const audio = document.getElementById("audioPlayer");
         const playBtn = document.getElementById("playBtn");
+        const restartBtn = document.getElementById("restartBtn");
         const prevBtn = document.getElementById("prevBtn");
         const nextBtn = document.getElementById("nextBtn");
         const toneSelect = document.getElementById("toneSelect");
@@ -583,10 +675,54 @@
         const overlay = document.getElementById("overlay");
         const catalogPanel = document.getElementById("catalogPanel");
         const settingsPanel = document.getElementById("settingsPanel");
+        const readerSurface = document.getElementById("readerSurface");
+        const chromeTopbar = document.getElementById("chromeTopbar");
+        const chromeBottomBar = document.getElementById("chromeBottomBar");
+        let chromeHideTimer = null;
 
         function applyTheme() {
             document.body.classList.toggle("dark", currentTheme === "dark");
             themeToggle.innerHTML = currentTheme === "dark" ? '<i class="fas fa-sun"></i>' : '<i class="fas fa-moon"></i>';
+        }
+
+        // Same idle-hide contract as read.html / comic.html / video.html: the
+        // immersive page keeps the frame clean, and the shell reveals the
+        // controls again when the pointer returns to the top edge.
+        function showChrome() {
+            document.body.classList.remove("chrome-hidden");
+            window.clearTimeout(chromeHideTimer);
+        }
+
+        function hideChrome() {
+            window.clearTimeout(chromeHideTimer);
+            if (catalogPanel.classList.contains("is-open") || settingsPanel.classList.contains("is-open")) {
+                return;
+            }
+            document.body.classList.add("chrome-hidden");
+        }
+
+        function scheduleChromeHide(delay = 1800) {
+            window.clearTimeout(chromeHideTimer);
+            chromeHideTimer = window.setTimeout(() => {
+                hideChrome();
+            }, delay);
+        }
+
+        function handleSurfaceChromeToggle(event) {
+            if (event.target.closest("a, button, input, label, select, textarea, audio")) {
+                return;
+            }
+            // The script is text the reader may want to select; clicking it
+            // must not toggle the chrome.
+            if (event.target.closest(".tts-script-body")) {
+                return;
+            }
+            if (document.body.classList.contains("chrome-hidden")) {
+                showChrome();
+                scheduleChromeHide(1800);
+                return;
+            }
+            hideChrome();
         }
 
         function progressKey(id) {
@@ -611,8 +747,18 @@
             playing: false,
         };
 
-        const ttsLine = document.getElementById("ttsLine");
-        const ttsText = document.getElementById("ttsText");
+        // The timed script, rendered as one line per sentence so the reader
+        // can follow the narration: read sentences recede, the sentence being
+        // read stands out, and the list scrolls to keep it in sight.
+        const script = {
+            segments: [],
+            index: -1,
+            timelineBroken: false,
+        };
+
+        const ttsScript = document.getElementById("ttsScript");
+        const ttsScriptBody = document.getElementById("ttsScriptBody");
+        const ttsMeta = document.getElementById("ttsMeta");
 
         /** 形如 `[0,0]<0,0,0>文本` 的逐句脚本，取出起始毫秒与正文。 */
         function parseSpeechText(raw) {
@@ -634,11 +780,90 @@
                 || voices[0];
         }
 
-        function paintTTS(index) {
-            if (!tts.segments.length) return;
-            const current = tts.segments[Math.min(index, tts.segments.length - 1)];
-            ttsText.textContent = current.text;
-            ttsText.classList.remove("pending");
+        /** Builds the sentence list; it fills the space down to the bottom. */
+        function renderScript(segments) {
+            script.segments = Array.isArray(segments) ? segments : [];
+            script.index = -1;
+            script.timelineBroken = false;
+            ttsScriptBody.replaceChildren();
+            if (!script.segments.length) {
+                ttsScript.hidden = true;
+                document.body.classList.remove("has-script");
+                return;
+            }
+            const fragment = document.createDocumentFragment();
+            script.segments.forEach((segment, index) => {
+                const line = document.createElement("p");
+                line.className = "tts-segment pending";
+                line.dataset.index = String(index);
+                line.textContent = segment.text;
+                fragment.appendChild(line);
+            });
+            ttsScriptBody.appendChild(fragment);
+            ttsScript.hidden = false;
+            document.body.classList.add("has-script");
+            ttsMeta.textContent = `共 ${script.segments.length} 句`;
+        }
+
+        /** Follows the reading: the colour of every sentence follows the
+         *  position, and the list scrolls to the sentence being read. */
+        function paintScript(index) {
+            if (!script.segments.length) return;
+            const current = Math.max(0, Math.min(index, script.segments.length - 1));
+            if (current === script.index) return;
+            const lines = ttsScriptBody.children;
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                line.classList.toggle("read", i < current);
+                line.classList.toggle("current", i === current);
+                line.classList.toggle("pending", i > current);
+            }
+            script.index = current;
+            ttsMeta.textContent = `第 ${current + 1} / ${script.segments.length} 句`;
+            scrollScriptIntoView(current);
+        }
+
+        /** The upstream script carries the start of every sentence in
+         *  milliseconds, so a real audio stream can drive the same
+         *  highlighting the synthesised voice does. */
+        function syncScriptToTime(seconds) {
+            if (!script.segments.length || script.timelineBroken) return;
+            if (!Number.isFinite(seconds)) return;
+            const ms = seconds * 1000;
+            let index = 0;
+            for (let i = 0; i < script.segments.length; i++) {
+                if (script.segments[i].start <= ms) index = i;
+                else break;
+            }
+            paintScript(index);
+        }
+
+        /** The script and the stream can come from different upstream calls,
+         *  so their timelines only match when the last sentence starts before
+         *  the stream ends. Otherwise the highlight would run off the end. */
+        function checkTimelineAlignment() {
+            script.timelineBroken = false;
+            if (!script.segments.length || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+            const lastStart = script.segments[script.segments.length - 1].start;
+            if (lastStart > audio.duration * 1000 + 5000) {
+                script.timelineBroken = true;
+            }
+        }
+
+        function scrollScriptIntoView(index) {
+            const body = ttsScriptBody;
+            const node = body.children[index];
+            if (!node) return;
+            const top = node.offsetTop;
+            const bottom = top + node.offsetHeight;
+            const visibleTop = body.scrollTop;
+            const visibleBottom = visibleTop + body.clientHeight;
+            // Only follow when the sentence left the comfortable band, so a
+            // manual scroll is not fought over on every sentence.
+            const margin = body.clientHeight * 0.25;
+            if (top >= visibleTop + margin && bottom <= visibleBottom - margin) return;
+            const target = top - (body.clientHeight - node.offsetHeight) / 2;
+            body.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
         }
 
         function stopTTS() {
@@ -650,9 +875,9 @@
             if (!tts.active || !tts.segments.length) return;
             if (index >= tts.segments.length) {
                 tts.playing = false;
-                ttsText.textContent = "本章朗读完毕";
-                ttsText.classList.add("pending");
                 setStatus("朗读完毕");
+                paintScript(tts.segments.length - 1);
+                ttsMeta.textContent = "本章朗读完毕";
                 // The audio path honours autoplayNext in its ended handler;
                 // TTS needs the same behaviour when finishing a chapter.
                 if (autoNext && currentIndex < chapters.length - 1) {
@@ -661,7 +886,7 @@
                 return;
             }
             tts.index = index;
-            paintTTS(index);
+            paintScript(index);
             const utterance = new SpeechSynthesisUtterance(tts.segments[index].text);
             utterance.lang = "zh-CN";
             const voice = pickVoice();
@@ -686,13 +911,15 @@
             tts.active = true;
             tts.segments = segments;
             tts.index = 0;
-            ttsLine.hidden = segments.length === 0;
+            renderScript(segments);
             audio.setAttribute("data-tts", "1");
             if (!segments.length) {
+                restartBtn.disabled = true;
                 setStatus("这一章没有可朗读的文本");
                 return;
             }
             if (!window.speechSynthesis) {
+                restartBtn.disabled = true;
                 setStatus("当前环境不支持语音合成");
                 return;
             }
@@ -700,10 +927,17 @@
             // before starting; starting both here and in the voiceschanged
             // callback would launch two overlapping utterance chains.
             if (!speechSynthesis.getVoices().length) {
-                speechSynthesis.addEventListener("voiceschanged", () => speakFrom(0), { once: true });
+                const generation = chapterGeneration;
+                restartBtn.disabled = true;
+                speechSynthesis.addEventListener("voiceschanged", () => {
+                    if (generation !== chapterGeneration || !tts.active) return;
+                    restartBtn.disabled = false;
+                    speakFrom(0);
+                }, { once: true });
                 setStatus("正在准备语音包…");
                 return;
             }
+            restartBtn.disabled = false;
             speakFrom(0);
             playBtn.innerHTML = '<i class="fas fa-pause"></i> 暂停';
             setStatus(`正在朗读（共 ${segments.length} 句）`);
@@ -713,6 +947,7 @@
             catalogPanel.classList.remove("is-open");
             settingsPanel.classList.remove("is-open");
             overlay.classList.remove("is-open");
+            scheduleChromeHide();
         }
 
         function scrollCurrentIntoView() {
@@ -723,7 +958,13 @@
         }
 
         function openPanel(panel) {
+            showChrome();
+            const shouldOpen = !panel.classList.contains("is-open");
             closePanels();
+            if (!shouldOpen) {
+                scheduleChromeHide();
+                return;
+            }
             panel.classList.add("is-open");
             overlay.classList.add("is-open");
             if (panel === catalogPanel) {
@@ -858,6 +1099,7 @@
             if (!current) return;
             const generation = ++chapterGeneration;
             const requestedToneId = toneId;
+            restartBtn.disabled = true;
             pendingAutoplay = autoplay;
             saveProgress();
             activeItemId = "";
@@ -871,7 +1113,7 @@
             stopTTS();
             tts.active = false;
             tts.segments = [];
-            ttsLine.hidden = true;
+            renderScript([]);
             audio.removeAttribute("data-tts");
             playBtn.innerHTML = '<i class="fas fa-play"></i> 播放';
             itemId = current.id;
@@ -884,6 +1126,9 @@
             try {
                 const payload = await fetchJSON(`/api/content?item_id=${encodeURIComponent(current.id)}&tab=${encodeURIComponent("听书")}&tone_id=${encodeURIComponent(requestedToneId)}&source=${encodeURIComponent(source)}`);
                 if (generation !== chapterGeneration) return;
+                // The timed script drives the reading area in both cases: it is
+                // what the reader follows, no matter who produces the voice.
+                const segments = parseSpeechText(payload.data?.speech_text);
                 const url = payload.data?.audio_url || await fetchPlaybackURL(current.id, requestedToneId);
                 // A fallback request can finish after another chapter was selected.
                 // See .agents/notes/implemented/bug-fix/2026-09-16-cross-review-boundaries.md.
@@ -891,22 +1136,23 @@
                 if (!url) {
                     // No stream upstream: read the timed script instead of
                     // giving up on the chapter.
-                    const segments = parseSpeechText(payload.data?.speech_text);
                     if (generation !== chapterGeneration) return;
                     startTTS(segments);
                     return;
                 }
                 tts.active = false;
-                ttsLine.hidden = true;
+                renderScript(segments);
                 audio.removeAttribute("data-tts");
                 const saved = Number(appStorage.getItem(progressKey(current.id)) || "0");
                 metadataHandler = () => {
                     if (generation !== chapterGeneration) return;
                     metadataHandler = null;
                     activeItemId = current.id;
+                    restartBtn.disabled = false;
                     if (rememberProgress && saved > 0 && saved < audio.duration) {
                         audio.currentTime = saved;
                     }
+                    checkTimelineAlignment();
                     renderSpeed();
                     if (autoplay) audio.play().catch(() => {
                         if (generation === chapterGeneration) setStatus("浏览器阻止了自动播放，请手动点击播放");
@@ -946,6 +1192,9 @@
                     speakFrom(tts.index);
                     playBtn.innerHTML = '<i class="fas fa-pause"></i> 暂停';
                 }
+                // The highlight follows the reading, so a resumed chapter
+                // shows the sentence it is about to speak again.
+                paintScript(tts.index);
                 return;
             }
             if (!audio.getAttribute("src")) return;
@@ -954,11 +1203,30 @@
             });
             else audio.pause();
         });
+        restartBtn.addEventListener("click", () => {
+            const id = activeItemId || itemId;
+            if (id) appStorage.removeItem(progressKey(id));
+            if (tts.active) {
+                if (!window.speechSynthesis || !tts.segments.length) return;
+                stopTTS();
+                speakFrom(0);
+                playBtn.innerHTML = '<i class="fas fa-pause"></i> 暂停';
+                setStatus(`正在朗读（共 ${tts.segments.length} 句）`);
+                return;
+            }
+            if (!audio.getAttribute("src")) return;
+            const generation = chapterGeneration;
+            audio.currentTime = 0;
+            audio.play().catch(() => {
+                if (generation === chapterGeneration) setStatus("播放失败，请重试");
+            });
+        });
         prevBtn.addEventListener("click", () => goToIndex(currentIndex - 1));
         nextBtn.addEventListener("click", () => goToIndex(currentIndex + 1));
         catalogToggle.addEventListener("click", () => openPanel(catalogPanel));
         settingsToggle.addEventListener("click", () => openPanel(settingsPanel));
         themeToggle.addEventListener("click", () => {
+            showChrome();
             currentTheme = document.body.classList.contains("dark") ? "light" : "dark";
             appStorage.setItem(THEME_KEY, currentTheme);
             applyTheme();
@@ -996,6 +1264,7 @@
         });
         audio.addEventListener("timeupdate", () => {
             if (Math.floor(audio.currentTime) % 5 === 0) saveProgress();
+            syncScriptToTime(audio.currentTime);
         });
         audio.addEventListener("ended", () => {
             if (!activeItemId || !audio.ended) return;
@@ -1011,7 +1280,11 @@
 
         document.addEventListener("keydown", event => {
             if (event.target && ["INPUT", "SELECT"].includes(event.target.tagName)) return;
-            if (event.key === "Escape") closePanels();
+            if (event.key === "Escape") {
+                closePanels();
+                scheduleChromeHide(300);
+                return;
+            }
             if (event.key === "ArrowLeft") goToIndex(currentIndex - 1);
             if (event.key === "ArrowRight") goToIndex(currentIndex + 1);
             if (event.key === " ") {
@@ -1020,11 +1293,27 @@
             }
         });
 
+        // Clicking the empty area around the player toggles the controls, the
+        // same way the reader toggles its own chrome. The audio element keeps
+        // the click: it owns the play/pause affordance.
+        chromeTopbar.addEventListener("click", event => event.stopPropagation());
+        chromeBottomBar.addEventListener("click", event => event.stopPropagation());
+        readerSurface.addEventListener("click", handleSurfaceChromeToggle);
+
         applyTheme();
         renderSpeed();
+        showChrome();
+        scheduleChromeHide();
         Promise.all([loadBookDetail(), loadDirectory()])
             .then(() => { if (!chapterGeneration) return loadChapter(false); })
             .catch(error => setStatus(error.message || "页面初始化失败"));
+
+        // See read.html: the shell reveals the page's own chrome on a top-edge
+        // pointer move instead of drawing a second bar over it.
+        document.addEventListener("tomato-reader:chrome-reveal", () => {
+            showChrome();
+            scheduleChromeHide(4000);
+        });
     </script>
 </body>
 </html>

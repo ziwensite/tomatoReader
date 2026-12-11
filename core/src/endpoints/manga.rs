@@ -43,6 +43,10 @@ struct MangaContentMeta {
 struct MangaContentData {
     #[serde(default)]
     content: String,
+    /// 0 when `content` carries the usual AES-128-CBC envelope; any other
+    /// value means upstream refused to hand out a decryptable body.
+    #[serde(default)]
+    crypt_status: i64,
     #[serde(default)]
     novel_data: MangaNovelData,
 }
@@ -76,6 +80,16 @@ async fn get_content(ctx: &Ctx, item_id: &str, q: &Params) -> ApiResult<String> 
     let resp = parse_content_meta(&raw)?;
     if resp.data.content.is_empty() {
         return Err(ApiError::Internal("API响应中缺少content字段".to_string()));
+    }
+    // Upstream answers `content: "Invalid"` (with crypt_status set) when the
+    // item is not a readable manga chapter — a novel id opened in the comic
+    // reader lands here. Decrypting that sentinel can only report a base64
+    // padding error, which reads like a bug instead of the actual cause.
+    if resp.data.content == "Invalid" || resp.data.crypt_status != 0 {
+        return Err(ApiError::Internal(format!(
+            "该章节没有可阅读的漫画内容（上游 crypt_status={}）：可能不是漫画章节",
+            resp.data.crypt_status
+        )));
     }
     let plain = crate::crypto::decrypt_upstream(&resp.data.content, &dev.secret_key)
         .map_err(|e| ApiError::Internal(format!("decrypt content: {e}")))?;
