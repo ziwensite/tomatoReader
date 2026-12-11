@@ -86,7 +86,9 @@ fn main() {
             // this runtime, and the graceful teardown at exit borrows it.
             app.manage(runtime_rt);
 
-            tauri::WebviewWindowBuilder::new(
+            let window_size_path = runtime.join("window-size.json");
+            let saved_size = load_window_size(&window_size_path);
+            let mut window_builder = tauri::WebviewWindowBuilder::new(
                 app.handle(),
                 "main",
                 tauri::WebviewUrl::External(
@@ -96,11 +98,22 @@ fn main() {
                 ),
             )
             .title("番茄阅读器")
-            .inner_size(1280.0, 840.0)
             .min_inner_size(760.0, 560.0)
-            .center()
-            .resizable(true)
-            .build()?;
+            .resizable(true);
+            if let Some((width, height)) = saved_size {
+                window_builder = window_builder.inner_size(width, height);
+            } else {
+                window_builder = window_builder.inner_size(1280.0, 840.0);
+            }
+            let window = window_builder.center().build()?;
+            let state_window = window.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    if let Err(error) = save_window_size(&state_window, &window_size_path) {
+                        log::warn!("could not save window size: {error}");
+                    }
+                }
+            });
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -116,6 +129,25 @@ fn main() {
                 }
             }
         });
+}
+
+fn load_window_size(path: &Path) -> Option<(f64, f64)> {
+    let contents = fs::read_to_string(path).ok()?;
+    let state: serde_json::Value = serde_json::from_str(&contents).ok()?;
+    let width = state.get("width")?.as_f64()?;
+    let height = state.get("height")?.as_f64()?;
+    (width >= 760.0 && height >= 560.0).then_some((width, height))
+}
+
+fn save_window_size(window: &tauri::WebviewWindow, path: &Path) -> Result<(), String> {
+    let physical_size = window.inner_size().map_err(|error| error.to_string())?;
+    let scale_factor = window.scale_factor().map_err(|error| error.to_string())?;
+    let logical_size = physical_size.to_logical::<f64>(scale_factor);
+    let state = serde_json::json!({
+        "width": logical_size.width,
+        "height": logical_size.height,
+    });
+    fs::write(path, state.to_string()).map_err(|error| error.to_string())
 }
 
 /// Starts the shared core and returns the URL that opens the Web UI.

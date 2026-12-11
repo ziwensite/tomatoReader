@@ -76,6 +76,7 @@
                             <button class="icon-btn" type="button" id="nextBtn" aria-label="下一话"><i class="fas fa-chevron-right"></i></button>
                             <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
                             <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
+                            <button class="icon-btn" type="button" id="favoriteBtn" aria-label="加入收藏" title="加入收藏"><i class="fas fa-star"></i></button>
                             <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题"><i class="fas fa-moon"></i></button>
                         </div>
                     </div>
@@ -142,6 +143,15 @@
         // The footer names the work, not the chapter: the chapter title
         // already lives in the top bar.
         let workTitle = "";
+        const refreshFavoriteButton = window.TomatoReader?.bindFavoriteButton?.(
+            document.getElementById("favoriteBtn"),
+            () => ({
+                source: source || "番茄",
+                id: bookId,
+                tab: tab || "漫画",
+                title: workTitle,
+            })
+        );
         const comicSettings = (() => {
             try { return { ...{ width: 920, gap: 8 }, ...JSON.parse(appStorage.getItem(SETTINGS_KEY) || "{}") }; }
             catch (_) { return { width: 920, gap: 8 }; }
@@ -279,6 +289,7 @@
                 workTitle = "";
             }
             renderFooterInfo();
+            refreshFavoriteButton?.();
         }
 
         async function loadChapter() {

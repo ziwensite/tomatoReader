@@ -227,6 +227,55 @@
         },
     };
 
+    function bindFavoriteButton(button, getEntry) {
+        if (!button || typeof getEntry !== "function") return () => {};
+
+        function currentEntry() {
+            const entry = getEntry();
+            if (!entry || !entry.id) return null;
+            const key = shelf.key(entry);
+            const store = shelf.all();
+            const historyEntry = store.history[key] || {};
+            const favoriteEntry = store.favorites[key] || {};
+            return Object.assign({}, favoriteEntry, historyEntry, entry, {
+                title: entry.title || historyEntry.title || favoriteEntry.title || "",
+                author: entry.author || historyEntry.author || favoriteEntry.author || "",
+                cover: entry.cover || historyEntry.cover || favoriteEntry.cover || "",
+            });
+        }
+
+        function paint() {
+            const entry = currentEntry();
+            const isFavorite = Boolean(entry && shelf.isFavorite(entry));
+            if (entry) {
+                const store = shelf.all();
+                const key = shelf.key(entry);
+                const targets = [store.history[key], store.favorites[key]].filter(Boolean);
+                const metadataChanged = targets.some((known) =>
+                    (entry.title && entry.title !== known.title)
+                    || (entry.author && entry.author !== known.author)
+                    || (entry.cover && entry.cover !== known.cover)
+                );
+                if (metadataChanged) shelf.enrich(entry);
+            }
+            button.disabled = !entry;
+            button.classList.toggle("is-favorite", isFavorite);
+            button.title = entry ? (isFavorite ? "取消收藏" : "加入收藏") : "当前内容不可收藏";
+            button.setAttribute("aria-label", button.title);
+            button.setAttribute("aria-pressed", String(isFavorite));
+        }
+
+        button.addEventListener("click", () => {
+            const entry = currentEntry();
+            if (!entry) return;
+            const isFavorite = shelf.toggleFavorite(entry);
+            paint();
+            toast(isFavorite ? "已加入收藏" : "已取消收藏");
+        });
+        paint();
+        return paint;
+    }
+
     const prefs = {
         data: Object.assign(
             {
@@ -636,10 +685,15 @@
         const params = new URLSearchParams(window.location.search);
         const id = params.get("book_id") || params.get("item_id");
         if (!id) return;
+        const page = pageInfo();
+        const defaultTab = page.key === "listen" ? "听书"
+            : page.key === "comic" ? "漫画"
+                : page.key === "video" ? "短剧"
+                    : "小说";
         shelf.touch({
             source: params.get("source") || "番茄",
             id: params.get("book_id") || id,
-            tab: params.get("tab") || "小说",
+            tab: params.get("tab") || defaultTab,
             chapter: params.get("item_id") || undefined,
         });
     }
@@ -676,6 +730,7 @@
     window.TomatoReader = Object.freeze({
         version: VERSION,
         shelf,
+        bindFavoriteButton,
         prefs,
         route,
         toast,

@@ -249,7 +249,7 @@
         function entries() {
             if (view === "recent") return TomatoReader.shelf.historyList();
             return TomatoReader.shelf.favoritesList()
-                .filter((entry) => (entry.tab || "小说") === view);
+                .filter((entry) => (entry.tab === "漫剧" ? "短剧" : entry.tab || "小说") === view);
         }
 
         function updateBatchUI() {

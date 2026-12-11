@@ -32,6 +32,11 @@ body.dark {
     --pc-active: rgba(132, 181, 255, 0.16);
 }
 
+.reader-actions .icon-btn.is-favorite {
+    color: #e8a33d;
+    border-color: #e8a33d;
+}
+
 * {
     scrollbar-width: thin;
     scrollbar-color: rgba(127, 127, 127, 0.42) transparent;

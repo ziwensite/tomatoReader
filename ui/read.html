@@ -819,6 +819,9 @@
                             <button class="icon-btn" type="button" data-pc-settings onclick="togglePanel('settingsPanel')" aria-label="设置">
                                 <i class="fas fa-sliders-h"></i>
                             </button>
+                            <button class="icon-btn" type="button" id="favoriteBtn" aria-label="加入收藏" title="加入收藏">
+                                <i class="fas fa-star"></i>
+                            </button>
                             <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题">
                                 <i class="fas fa-moon"></i>
                             </button>
@@ -1898,6 +1901,24 @@
             }
         }
 
+        function readerShelfEntry() {
+            const isLocal = Boolean(localBook || localId);
+            return {
+                id: localBook?.id || localId || bookId,
+                source: isLocal ? "本地" : source || "番茄",
+                tab: isLocal || tab === "正文" ? "小说" : tab || "小说",
+                title: localBook?.title || "",
+                cover: localBook?.cover || "",
+                chapters: Array.isArray(localBook?.chapters) ? localBook.chapters.length : undefined,
+                local: isLocal,
+            };
+        }
+
+        const refreshFavoriteButton = window.TomatoReader?.bindFavoriteButton?.(
+            document.getElementById("favoriteBtn"),
+            readerShelfEntry
+        );
+
         async function exportBook(format) {
             if (!window.TomatoReaderBookExport) {
                 window.TomatoReader?.toast?.("导出模块未加载");
@@ -2194,6 +2215,7 @@
                     if (savedId) {
                         trackLocalBook(localBook);
                         favoriteLocalBook(localBook);
+                        refreshFavoriteButton?.();
                     }
                     renderTOC();
                     await loadChapter();
@@ -2278,6 +2300,7 @@
                 if (book && book.chapters && book.chapters.length) {
                     localBook = book;
                     trackLocalBook(book);
+                    refreshFavoriteButton?.();
                     chapterList = book.chapters.map((chapter, index) => ({ id: `local-${index}`, title: chapter.title }));
                     currentIndex = 0;
                     itemId = chapterList[0].id;

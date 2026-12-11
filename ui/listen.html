@@ -565,6 +565,7 @@
                             <button class="icon-btn" type="button" id="nextBtn" aria-label="下一章" title="下一章"><i class="fas fa-chevron-right"></i></button>
                             <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
                             <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
+                            <button class="icon-btn" type="button" id="favoriteBtn" aria-label="加入收藏" title="加入收藏"><i class="fas fa-star"></i></button>
                             <button class="icon-btn" type="button" id="themeToggle" aria-label="切换主题"><i class="fas fa-moon"></i></button>
                         </div>
                     </div>
@@ -645,6 +646,7 @@
         const LAST_KEY = `novelapi_audio_last:${source}:${bookId}`;
 
         let currentTheme = appStorage.getItem(THEME_KEY) || "light";
+        let bookTitle = "";
         let autoNext = appStorage.getItem(AUTO_KEY) !== "false";
         let rememberProgress = appStorage.getItem(REMEMBER_KEY) !== "false";
         let chapters = [];
@@ -679,6 +681,15 @@
         const chromeTopbar = document.getElementById("chromeTopbar");
         const chromeBottomBar = document.getElementById("chromeBottomBar");
         let chromeHideTimer = null;
+        const refreshFavoriteButton = window.TomatoReader?.bindFavoriteButton?.(
+            document.getElementById("favoriteBtn"),
+            () => ({
+                source: source || "番茄",
+                id: bookId,
+                tab: "听书",
+                title: bookTitle,
+            })
+        );
 
         function applyTheme() {
             document.body.classList.toggle("dark", currentTheme === "dark");
@@ -1045,8 +1056,10 @@
             try {
                 const payload = await fetchJSON(`/api/detail?book_id=${encodeURIComponent(bookId)}&source=${encodeURIComponent(source)}`);
                 const book = payload.data || {};
+                bookTitle = String(book.book_name || "").trim();
                 bookInfoEl.textContent = [book.book_name, book.author].filter(Boolean).join(" · ") || "暂无书籍信息";
                 if (book.thumb_url) bookCoverEl.src = book.thumb_url;
+                refreshFavoriteButton?.();
                 const tones = String(book.tones || "").split(",").map(v => v.trim()).filter(Boolean);
                 if (tones.length) {
                     toneSelect.replaceChildren(...tones.map((value, index) => {
@@ -1063,7 +1076,9 @@
                     }
                 }
             } catch (_) {
+                bookTitle = "";
                 bookInfoEl.textContent = `${source || "本地"} · 听书`;
+                refreshFavoriteButton?.();
             }
         }
 
