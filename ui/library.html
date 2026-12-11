@@ -179,7 +179,7 @@
     <div class="wrap">
         <div class="library-head">
             <div class="seg" id="segmented">
-                <button type="button" data-tab="favorites" class="active">我的收藏</button>
+                <button type="button" data-tab="recent" class="active">最近</button>
                 <button type="button" data-tab="小说">小说</button>
                 <button type="button" data-tab="漫画">漫画</button>
                 <button type="button" data-tab="短剧">短剧</button>
@@ -222,8 +222,7 @@
     <script>
         "use strict";
 
-        let view = "favorites";
-        let localCache = [];
+        let view = "recent";
         let batchMode = false;
         let pendingExport = null;
         const selected = new Set();
@@ -237,27 +236,20 @@
         const exportBtn = document.getElementById("exportBtn");
         const exportMenu = document.getElementById("exportMenu");
 
-        async function refreshLocal() {
-            try {
-                localCache = (await TomatoReaderLocalLibrary.list()).map((book) => ({
-                    ...book,
-                    source: "本地",
-                    tab: "小说",
-                    local: true,
-                }));
-            } catch (_) {
-                localCache = [];
-            }
+        async function migrateExistingLocalBooks() {
+            const entries = (await TomatoReaderLocalLibrary.list()).map((book) => ({
+                ...book,
+                source: "本地",
+                tab: "小说",
+                local: true,
+            }));
+            TomatoReader.shelf.migrateLocalFavorites(entries);
         }
 
         function entries() {
-            if (view === "favorites") return TomatoReader.shelf.favoritesList();
-            if (view === "小说") {
-                const online = TomatoReader.shelf.historyList()
-                    .filter((entry) => (entry.tab || "小说") === view && !isLocalEntry(entry));
-                return [...localCache, ...online].sort((a, b) => (b.at || 0) - (a.at || 0));
-            }
-            return TomatoReader.shelf.historyList().filter((entry) => (entry.tab || "小说") === view);
+            if (view === "recent") return TomatoReader.shelf.historyList();
+            return TomatoReader.shelf.favoritesList()
+                .filter((entry) => (entry.tab || "小说") === view);
         }
 
         function updateBatchUI() {
@@ -388,9 +380,9 @@
             if (!items.length) {
                 const empty = document.createElement("div");
                 empty.className = "pc-empty";
-                empty.textContent = view === "favorites"
-                    ? "还没有收藏。在作品详情页点击「加入收藏」即可。"
-                    : `还没有${view}阅读记录。打开任意${view}作品后，这里会记住进度。`;
+                empty.textContent = view === "recent"
+                    ? "最近还没有打开过内容。打开小说、漫画、短剧或听书后，这里会按最近打开时间排列。"
+                    : `还没有收藏的${view}。在最近页或作品详情页点击收藏即可。`;
                 listEl.appendChild(empty);
                 return;
             }
@@ -483,18 +475,19 @@
             const remove = document.createElement("button");
             remove.type = "button";
             remove.className = "icon-btn";
-            remove.title = view === "favorites" ? "移除收藏" : (isLocal ? "删除本地书" : "从记录中移除");
+            remove.title = view === "recent"
+                ? "从最近移除"
+                : (isLocal ? "删除本地书" : "移出收藏");
             remove.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
             remove.addEventListener("click", async () => {
                 try {
-                    if (view === "favorites") {
-                        TomatoReader.shelf.toggleFavorite(entry);
+                    if (view === "recent") {
+                        TomatoReader.shelf.removeFromHistory(entry);
                     } else if (isLocal) {
                         await TomatoReaderLocalLibrary.remove(entry.id);
                         if (TomatoReader.shelf.isFavorite(entry)) TomatoReader.shelf.toggleFavorite(entry);
-                        await refreshLocal();
                     } else {
-                        TomatoReader.shelf.removeFromHistory(entry);
+                        TomatoReader.shelf.toggleFavorite(entry);
                     }
                     render();
                     TomatoReader.toast("已移除");
@@ -556,8 +549,17 @@
             if (!file) return;
             try {
                 const book = await window.TomatoReaderBookImport.importFile(file);
-                await TomatoReaderLocalLibrary.save(book);
-                await refreshLocal();
+                const id = await TomatoReaderLocalLibrary.save(book);
+                const entry = {
+                    id,
+                    source: "本地",
+                    tab: "小说",
+                    title: book.title || "本地电子书",
+                    cover: book.cover || "",
+                    chapters: book.chapters.length,
+                    local: true,
+                };
+                if (!TomatoReader.shelf.isFavorite(entry)) TomatoReader.shelf.toggleFavorite(entry);
                 view = "小说";
                 segmented.querySelectorAll("button").forEach((b) => {
                     b.classList.toggle("active", b.dataset.tab === "小说");
@@ -616,7 +618,6 @@
                 } catch (_) { /* Skip failures, report at the end. */ }
             }
             selected.clear();
-            await refreshLocal();
             render();
             updateBatchUI();
             TomatoReader.toast("已删除选中项");
@@ -642,10 +643,14 @@
         });
         document.addEventListener("click", () => { exportMenu.hidden = true; });
 
-        refreshLocal().then(() => {
+        migrateExistingLocalBooks().then(() => {
             render();
             updateBatchUI();
             resolveMissing();
+        }).catch((error) => {
+            render();
+            updateBatchUI();
+            TomatoReader.toast(`本地书架迁移失败：${error.message || error}`);
         });
     </script>
 </body>

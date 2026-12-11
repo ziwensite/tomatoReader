@@ -143,6 +143,19 @@
             return Object.values(this.all().favorites).sort((a, b) => (b.at || 0) - (a.at || 0));
         },
 
+        migrateLocalFavorites(entries) {
+            const store = this.all();
+            if (store.localFavoritesMigrated) return;
+            for (const entry of entries) {
+                const key = this.key(entry);
+                if (!store.favorites[key]) {
+                    store.favorites[key] = Object.assign({}, entry, { key, at: entry.at || Date.now() });
+                }
+            }
+            store.localFavoritesMigrated = true;
+            writeJSON(SHELF_KEY, store);
+        },
+
         isFavorite(entry) {
             return Boolean(this.all().favorites[this.key(entry)]);
         },
@@ -165,6 +178,8 @@
                 cover: entry.cover || prev.cover || "",
                 chapter: entry.chapter !== undefined ? entry.chapter : prev.chapter,
                 chapterTitle: entry.chapterTitle || prev.chapterTitle || "",
+                local: entry.local || prev.local || false,
+                chapters: entry.chapters !== undefined ? entry.chapters : prev.chapters,
                 at: Date.now(),
             });
             writeJSON(SHELF_KEY, store);
@@ -207,7 +222,8 @@
         },
 
         clear() {
-            writeJSON(SHELF_KEY, { history: {}, favorites: {} });
+            this.data = { history: {}, favorites: {}, localFavoritesMigrated: true };
+            writeJSON(SHELF_KEY, this.data);
         },
     };
 
@@ -291,6 +307,9 @@
         },
         /** Where the shelf sends the user back to. */
         resume(entry) {
+            if (entry.source === "本地" || String(entry.id || "").startsWith("local-")) {
+                return `/read.html?local_id=${encodeURIComponent(entry.id)}`;
+            }
             if (entry.chapter) return this.player(entry.tab, entry.source, entry.id, entry.chapter);
             return this.detail(entry.source, entry.id, entry.tab);
         },

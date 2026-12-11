@@ -1874,6 +1874,30 @@
             return entry?.title || (bookId ? `书籍-${bookId}` : "本地电子书");
         }
 
+        function localShelfEntry(book) {
+            return {
+                id: book.id,
+                source: "本地",
+                tab: "小说",
+                title: book.title || "本地电子书",
+                cover: book.cover || "",
+                chapters: Array.isArray(book.chapters) ? book.chapters.length : undefined,
+                local: true,
+            };
+        }
+
+        function trackLocalBook(book) {
+            if (book?.id) window.TomatoReader?.track?.(localShelfEntry(book));
+        }
+
+        function favoriteLocalBook(book) {
+            if (!book?.id || !window.TomatoReader?.shelf) return;
+            const entry = localShelfEntry(book);
+            if (!window.TomatoReader.shelf.isFavorite(entry)) {
+                window.TomatoReader.shelf.toggleFavorite(entry);
+            }
+        }
+
         async function exportBook(format) {
             if (!window.TomatoReaderBookExport) {
                 window.TomatoReader?.toast?.("导出模块未加载");
@@ -2156,16 +2180,26 @@
                 try {
                     const book = await window.TomatoReaderBookImport.importFile(file);
                     if (!book.chapters.length) throw new Error("文件中没有可读取的章节");
-                    localBook = book;
+                    let savedId = "";
+                    let saveError = null;
+                    try {
+                        savedId = await window.TomatoReaderLocalLibrary.save(book);
+                    } catch (error) {
+                        saveError = error;
+                    }
+                    localBook = savedId ? Object.assign({}, book, { id: savedId }) : book;
                     chapterList = book.chapters.map((chapter, index) => ({ id: `local-${index}`, title: chapter.title }));
                     currentIndex = 0;
                     itemId = chapterList[0].id;
-                    try {
-                        await window.TomatoReaderLocalLibrary.save(book);
-                    } catch (_) { /* Still readable this session; shelf save is best-effort. */ }
+                    if (savedId) {
+                        trackLocalBook(localBook);
+                        favoriteLocalBook(localBook);
+                    }
                     renderTOC();
                     await loadChapter();
-                    window.TomatoReader?.toast?.(`已导入《${book.title}》`);
+                    window.TomatoReader?.toast?.(saveError
+                        ? `已导入《${book.title}》，但未保存到本地书架：${saveError.message || saveError}`
+                        : `已导入《${book.title}》`);
                 } catch (error) {
                     setError(`导入失败：${error.message || error}`);
                 } finally {
@@ -2243,6 +2277,7 @@
             window.TomatoReaderLocalLibrary.get(localId).then((book) => {
                 if (book && book.chapters && book.chapters.length) {
                     localBook = book;
+                    trackLocalBook(book);
                     chapterList = book.chapters.map((chapter, index) => ({ id: `local-${index}`, title: chapter.title }));
                     currentIndex = 0;
                     itemId = chapterList[0].id;
