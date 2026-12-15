@@ -74,9 +74,21 @@
         return String(name || "未命名作品").replace(/[\\/:*?"<>|]/g, "_").trim() || "未命名作品";
     }
 
+    // Chapter-title-shaped line. Upstream and TOC often spell the same number
+    // differently ("第四章" vs "第4章"); exporters write their own heading, so
+    // a leading heading-shaped paragraph is always redundant.
+    function looksLikeChapterHeading(text) {
+        const line = String(text || "").trim();
+        return /^第[0-9零〇一二三四五六七八九十百千两]+[章节回卷篇部集]/.test(line)
+            || /^(序章|序言|楔子|引子|番外|尾声|终章|后记|前言)([\s：:·—-]|$)/.test(line);
+    }
+
     function paragraphsOf(chapter) {
-        const text = String(chapter.content || "");
-        return text.split(/\r?\n+/).map(p => p.trim()).filter(Boolean);
+        // Idempotent: online chapters arrive pre-normalized, imported local
+        // chapters are plain text, but EPUB imports keep their heading as the
+        // first line - route everything through the same cleaner.
+        const text = toPlainText(chapter.content, chapter.title);
+        return text ? text.split("\n") : [];
     }
 
     function sleep(ms) {
@@ -107,6 +119,11 @@
         while (paragraphs.length) {
             const first = paragraphs[0].replace(/\s+/g, "");
             if (!first || !wanted || first !== wanted) break;
+            paragraphs.shift();
+        }
+        // The wording may differ from the TOC ("第四章" vs "第4章"); any
+        // heading-shaped opener duplicates the heading the exporter writes.
+        if (paragraphs.length && looksLikeChapterHeading(paragraphs[0])) {
             paragraphs.shift();
         }
         return paragraphs.join("\n");
@@ -176,17 +193,21 @@
 
     // ---------------------------------------------------------------- exporters
     function buildTxt(book) {
-        const parts = [`书名：${book.title}`, `简介：\n${book.description || ""}`, ""];
+        const parts = [`书名：${book.title}`];
+        if (book.description) parts.push("", `简介：`, book.description);
+        parts.push("");
         for (const chapter of book.chapters) {
-            parts.push(chapter.title);
-            for (const para of paragraphsOf(chapter)) parts.push(`    ${para}`);
-            parts.push("");
+            parts.push("", `────── ${chapter.title} ──────`, "");
+            // Chinese TXT convention: paragraphs open with two ideographic
+            // spaces, so readers that ignore CSS still see book typography.
+            for (const para of paragraphsOf(chapter)) parts.push(`　　${para}`);
         }
         return new Blob([parts.join("\n")], { type: "text/plain;charset=utf-8" });
     }
 
     function buildMarkdown(book) {
-        const parts = [`# ${book.title}`, "", `> ${book.description || ""}`, ""];
+        const parts = [`# ${book.title}`, ""];
+        if (book.description) parts.push(`> ${book.description}`, "");
         for (const chapter of book.chapters) {
             parts.push(`## ${chapter.title}`, "");
             parts.push(paragraphsOf(chapter).join("\n\n"), "");
@@ -204,8 +225,13 @@
         const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">` +
             `<meta name="viewport" content="width=device-width,initial-scale=1">` +
             `<title>${escapeXml(book.title)}</title><style>` +
-            `body{font-family:serif;line-height:1.9;max-width:720px;margin:40px auto;padding:0 20px;color:#1f2937}` +
-            `h1{text-align:center}p{text-indent:2em;margin:0 0 1em}nav{background:#f7f9fc;padding:16px;border-radius:12px}` +
+            `body{font-family:serif;line-height:1.9;max-width:720px;margin:40px auto;padding:0 20px;color:#1f2937;line-break:strict}` +
+            `h1{text-align:center;margin:1em 0 .5em}` +
+            `h2{text-align:center;font-size:1.35em;margin:1.8em 0 1.2em}` +
+            `p{text-indent:2em;margin:0 0 1em;text-align:justify}` +
+            `nav{background:#f7f9fc;padding:16px 24px;border-radius:12px;margin:0 0 2em}` +
+            `nav ol{margin:8px 0 0;padding-left:1.4em;line-height:1.8}` +
+            `section{margin:0 0 3em}` +
             `</style></head><body><h1>${escapeXml(book.title)}</h1><nav><strong>目录</strong><ol>${toc}</ol></nav>${body}</body></html>`;
         return new Blob([html], { type: "text/html;charset=utf-8" });
     }
@@ -230,18 +256,34 @@
             `<dc:description>${escapeXml(book.description || "")}</dc:description>` +
             `<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, "Z")}</meta>` +
             `</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>` +
+            `<item id="title" href="title.xhtml" media-type="application/xhtml+xml"/>` +
             `<item id="css" href="style.css" media-type="text/css"/>\n${manifest}</manifest>` +
-            `<spine>\n${spine}</spine></package>`;
+            `<spine>\n<itemref idref="title"/>${spine}\n</spine></package>`;
         const nav = `<?xml version="1.0" encoding="UTF-8"?>\n` +
-            `<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN"><head><title>目录</title></head>` +
+            `<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN"><head><title>目录</title>` +
+            `<link rel="stylesheet" type="text/css" href="style.css"/></head>` +
             `<body><nav epub:type="toc" xmlns:epub="http://www.idpf.org/2007/ops"><h1>目录</h1><ol>${navPoints}</ol></nav></body></html>`;
-        const css = `body{font-family:serif;line-height:1.9;margin:2em}p{text-indent:2em;margin:0 0 1em}h1{text-indent:0}`;
+        const titlePage = `<?xml version="1.0" encoding="UTF-8"?>\n` +
+            `<!DOCTYPE html>\n` +
+            `<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN">\n` +
+            `<head><title>${escapeXml(book.title)}</title>` +
+            `<link rel="stylesheet" type="text/css" href="style.css"/></head>\n` +
+            `<body class="title-page"><h1>${escapeXml(book.title)}</h1>` +
+            (book.description ? `<p class="description">${escapeXml(book.description)}</p>` : "") +
+            `</body></html>`;
+        const css = `body{font-family:serif;line-height:1.9;margin:1.5em 2em;line-break:strict}` +
+            `p{text-indent:2em;margin:0 0 .9em;text-align:justify}` +
+            `h1{text-indent:0;text-align:center;font-size:1.35em;line-height:1.5;margin:1.6em 0 1.4em}` +
+            `body.title-page{text-align:center;margin-top:8em}` +
+            `body.title-page h1{font-size:1.8em;margin:0 0 2em}` +
+            `body.title-page p{text-indent:0;text-align:center;color:#666}`;
 
         const entries = [
             { name: "mimetype", data: enc.encode("application/epub+zip") },
             { name: "META-INF/container.xml", data: container },
             { name: "OEBPS/content.opf", data: opf },
             { name: "OEBPS/nav.xhtml", data: nav },
+            { name: "OEBPS/title.xhtml", data: titlePage },
             { name: "OEBPS/style.css", data: css }
         ];
         chapters.forEach((chapter, i) => entries.push({ name: `OEBPS/ch${i}.xhtml`, data: xhtmlChapter(chapter, i) }));
