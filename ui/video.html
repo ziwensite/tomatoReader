@@ -602,6 +602,15 @@
         let chromeHideTimer = null;
         let showTitle = "";
         let currentQuality = "";
+        // Kept so an `error` event can say whether the player was handed a
+        // decrypted local file or a remote fallback URL - the two need
+        // completely different fixes, and video.src is often already cleared
+        // by the time the error fires.
+        let lastVideoSrc = "";
+        // When the core had to fall back to a remote (still encrypted) URL,
+        // it records why the local download failed. Surface that instead of
+        // the browser's unhelpful MEDIA_ERR_SRC_NOT_SUPPORTED.
+        let lastSourceError = "";
 
         const video = document.getElementById("videoPlayer");
         const pageTitleEl = document.getElementById("pageTitle");
@@ -891,6 +900,9 @@
                     });
                 };
                 video.addEventListener("loadedmetadata", metadataHandler, { once: true });
+                lastVideoSrc = url;
+                lastSourceError = typeof payload.data?.source_error === "string"
+                    ? payload.data.source_error : "";
                 video.src = url;
                 video.load();
                 setStatus("视频已加载");
@@ -954,8 +966,50 @@
             if (autoplay && currentIndex < episodes.length - 1) goToIndex(currentIndex + 1, true);
             else setStatus("当前剧集播放完成");
         });
+        // HTMLMediaElement.error.code is the only signal that separates a
+        // blocked download from an unsupported codec, but the browser exposes
+        // only a generic message. Surface it with the source kind so a failure
+        // on another machine can be classified without a debugger: code 2 =
+        // network (CDN blocked / download interrupted), 3 = decode (WebView2
+        // lacks H.264 or the file is corrupt), 4 = source/type not supported.
+        function describeVideoError() {
+            const err = video.error;
+            // A remote fallback URL is CENC ciphertext; the browser can never
+            // decode it. The real cause was the failed local download/decrypt.
+            if (lastSourceError) {
+                return `视频播放失败：${lastSourceError}（远程直链仍为加密内容，浏览器无法直接播放）`;
+            }
+            const local = lastVideoSrc.startsWith("/src/");
+            const sourceKind = local ? "本地文件" : "远程直链";
+            const detail = {
+                1: "播放被中止（通常是切换剧集，无需处理）",
+                2: local
+                    ? "本地文件读取中断，可能是缓存损坏"
+                    : "网络中断，公司网络可能拦截了视频 CDN",
+                3: "解码失败，本机 WebView2 可能缺少 H.264 / 媒体功能包",
+                4: local
+                    ? "本地文件类型不受支持（.ts/.m4s 的 MIME 可能缺失）"
+                    : "远程地址类型不受支持"
+            };
+            const hint = err && detail[err.code]
+                ? detail[err.code]
+                : `未知错误码 ${err ? err.code : "?"}`;
+            const code = err ? err.code : "?";
+            return `视频播放失败（${sourceKind}，错误码 ${code}）：${hint}`;
+        }
+
         video.addEventListener("error", () => {
-            if (video.error) setStatus("视频播放失败");
+            if (!video.error) return;
+            console.warn("[video] 播放失败诊断", {
+                code: video.error.code,
+                message: video.error.message,
+                src: lastVideoSrc,
+                readyState: video.readyState,
+                networkState: video.networkState,
+                currentSrc: video.currentSrc,
+                sourceError: lastSourceError,
+            });
+            setStatus(describeVideoError());
         });
         window.addEventListener("pagehide", saveProgress);
 

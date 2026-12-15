@@ -174,7 +174,11 @@ impl HttpTransport {
 /// linked; that means the process-wide crypto provider has to be installed
 /// before any client is constructed. Installing it here keeps the requirement
 /// with the only code that needs it.
-fn ensure_crypto_provider() {
+/// Install the ring provider process-wide. reqwest is built with
+/// `rustls-no-provider`, so every client that performs TLS must call this
+/// before building - including the video download client, which used to work
+/// only when an API call happened to install the provider first.
+pub(crate) fn ensure_crypto_provider() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -182,7 +186,7 @@ fn ensure_crypto_provider() {
     });
 }
 
-fn build_tls_config() -> Result<rustls::ClientConfig, String> {
+pub(crate) fn build_tls_config() -> Result<rustls::ClientConfig, String> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());

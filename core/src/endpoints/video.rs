@@ -238,9 +238,21 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
                     },
                 }))
             }
-            // Legacy clients recursively extract URLs from raw payloads;
-            // only the already-selected variant may survive a download error.
-            Err(_) => Ok(source),
+            // The remote URL is CENC-encrypted; a browser cannot play it
+            // without the key, so this fallback is only useful to legacy
+            // clients that decrypt themselves. Record why we got here: without
+            // it a player error on another machine is impossible to classify.
+            Err(err) => {
+                log::warn!("[video] {video_id} 下载/解密失败，退回远程直链: {err}");
+                let mut info = source;
+                if let Some(obj) = info.as_object_mut() {
+                    obj.insert(
+                        "source_error".to_string(),
+                        Value::String(format!("下载/解密失败：{err}")),
+                    );
+                }
+                Ok(info)
+            }
         }
     })
 }
@@ -1377,7 +1389,22 @@ static STREAMING_CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
 fn streaming_client() -> Option<&'static reqwest::Client> {
     STREAMING_CLIENT
         .get_or_init(|| {
+            // reqwest is compiled with `rustls-no-provider`: without an
+            // explicit provider/build_tls_config this client either fails to
+            // build or fails its TLS handshake. The API transport installs the
+            // provider itself, so a process that happened to call an API first
+            // masked the bug on some machines. Configure it explicitly here so
+            // a cold video-first launch behaves identically everywhere.
+            let tls = match crate::upstream::http::build_tls_config() {
+                Ok(tls) => tls,
+                Err(err) => {
+                    log::warn!("[video] 下载客户端 TLS 配置失败: {err}");
+                    return None;
+                }
+            };
+            crate::upstream::http::ensure_crypto_provider();
             reqwest::Client::builder()
+                .tls_backend_preconfigured(tls)
                 .timeout(VIDEO_DOWNLOAD_TIMEOUT)
                 .build()
                 .ok()
@@ -1409,7 +1436,23 @@ async fn stream_download_to_file_with_cap(
         .header(reqwest::header::USER_AGENT, user_agent)
         .send()
         .await
-        .map_err(|e| format!("download video: {e}"))?;
+        .map_err(|e| {
+            // reqwest's top-level message is only "error sending request for
+            // url (...)"; the useful cause (DNS, proxy, TLS, timeout) is in
+            // source(). Flatten it so the UI/log can tell those apart.
+            let mut parts = vec![e.to_string()];
+            let mut cause: Option<&(dyn std::error::Error + 'static)> =
+                std::error::Error::source(&e);
+            while let Some(src) = cause {
+                parts.push(src.to_string());
+                cause = src.source();
+            }
+            let host = reqwest::Url::parse(url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_default();
+            format!("download video: {}（主机 {host}）", parts.join(" ← "))
+        })?;
     // The whole-body path rejects anything but 200; keep that contract.
     if resp.status() != reqwest::StatusCode::OK {
         return Err(format!("download video: HTTP {}", resp.status()));
