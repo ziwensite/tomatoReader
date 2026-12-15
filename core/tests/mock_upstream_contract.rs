@@ -411,3 +411,70 @@ fn dh_content_failure_modes_fail_closed() {
         "invalid UTF-8 must not be reported as a readable chapter"
     );
 }
+
+// --- Empty single-chapter body falls back to the export-side full chain -----
+
+#[tokio::test]
+async fn empty_single_chapter_body_falls_back_to_export_full_chain() {
+    let upstream = MockUpstream::start(|req| match req.path.as_str() {
+        "/reading/reader/full/v/" => MockReply {
+            status: 200,
+            headers: vec![("content-type".to_string(), "application/json".to_string())],
+            body: Vec::new(),
+        },
+        "/novelfm/playerapi/full/mget/v1/" => MockReply::json(json!({
+            "code": 200,
+            "message": "success",
+            "data": {
+                "item_infos": {
+                    "ITEM-1": {
+                        "title": "第一章",
+                        "content": "从导出链路取回的正文"
+                    }
+                }
+            }
+        })),
+        _ => MockReply::status(404),
+    })
+    .await;
+    let dir = TempDir::new("content-full-fallback");
+    let server = server_with(&dir, &upstream.origin).await;
+
+    let (status, body) = json_body(
+        dispatch(
+            &server,
+            &api_get(
+                "/api/content",
+                "source=%E7%95%AA%E8%8C%84&book_id=BOOK-1&item_id=ITEM-1",
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["code"], 200,
+        "the reader must receive a usable chapter"
+    );
+    let text = body["data"]["content"]
+        .as_str()
+        .expect("data.content must be a string");
+    assert!(
+        text.contains("从导出链路取回的正文"),
+        "unexpected fallback content: {text}"
+    );
+
+    let requests = upstream.requests();
+    assert!(
+        requests.iter().any(|r| r.path == "/reading/reader/full/v/"),
+        "the legacy single-chapter request should still be attempted first"
+    );
+    let full = requests
+        .iter()
+        .find(|r| r.path == "/novelfm/playerapi/full/mget/v1/")
+        .expect("full fallback must be called");
+    let request_body: Value = serde_json::from_slice(&full.body).expect("full request body");
+    assert_eq!(request_body["book_id"], "BOOK-1");
+    assert_eq!(request_body["item_ids"][0], "ITEM-1");
+    upstream.shutdown();
+}

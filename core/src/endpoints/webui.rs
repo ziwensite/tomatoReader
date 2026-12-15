@@ -474,6 +474,10 @@ async fn handle_web_content(server: &Server, q: &Params) -> Response {
         _ => {
             let mut p = Params::new();
             p.set("item_ids", item_id.clone());
+            // The single-chapter endpoint can fall back to the export-side
+            // `full` chain when its upstream body is empty; that chain needs
+            // the book id, which the UI already sends on every content call.
+            p.set("book_id", q.get_str("book_id"));
             call_endpoint(server, "content", &p).await
         }
     };

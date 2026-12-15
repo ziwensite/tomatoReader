@@ -1,7 +1,7 @@
 //! `content` endpoint.
 
 use futures::future::BoxFuture;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::endpoints::base::{dragon_read_headers, Upstream, UpstreamMode, UpstreamRequestSpec};
 use crate::endpoints::dhcontent::fetch_novel_reader_content;
@@ -27,8 +27,18 @@ async fn handle_single(
         })
         .await?;
 
-    let payload: Value = serde_json::from_slice(&raw)
-        .map_err(|e| ApiError::Internal(format!("parse upstream json: {e}")))?;
+    let payload: Value = match serde_json::from_slice(&raw) {
+        Ok(payload) => payload,
+        Err(err) => {
+            // An empty upstream body is not a decryption problem. The export
+            // path uses the CM-backed `full` endpoint, which often still has
+            // the chapter when the legacy single-chapter endpoint returns
+            // nothing. Reuse it before surfacing a JSON parse error.
+            return full_fallback_response(ctx, item_id, book_id_hint)
+                .await
+                .map_err(|_| ApiError::Internal(format!("parse upstream json: {err}")));
+        }
+    };
     let content = payload
         .get("data")
         .and_then(|d| d.get("content"))
@@ -63,12 +73,11 @@ async fn handle_single(
     }
 }
 
-async fn fallback_single_from_full(
+async fn full_fallback_content(
     ctx: &Ctx,
-    raw: &[u8],
     item_id: &str,
     book_id: &str,
-) -> ApiResult<Value> {
+) -> ApiResult<(String, String)> {
     if book_id.is_empty() {
         return Err(ApiError::Internal(
             "missing book_id for full fallback".to_string(),
@@ -86,16 +95,53 @@ async fn fallback_single_from_full(
     } else {
         content
     };
+    Ok((content, title))
+}
+
+/// Builds the same `data.content` envelope the reader expects when the legacy
+/// single-chapter endpoint delivered no parseable body at all.
+async fn full_fallback_response(ctx: &Ctx, item_id: &str, book_id: &str) -> ApiResult<Value> {
+    let (content, title) = full_fallback_content(ctx, item_id, book_id).await?;
+    Ok(json!({
+        "code": 200,
+        "message": "success",
+        "data": {
+            "content": content,
+            "title": title,
+            "item_id": item_id,
+            "book_id": book_id,
+            "via": "full-fallback",
+        }
+    }))
+}
+
+async fn fallback_single_from_full(
+    ctx: &Ctx,
+    raw: &[u8],
+    item_id: &str,
+    book_id: &str,
+) -> ApiResult<Value> {
+    let (content, _) = full_fallback_content(ctx, item_id, book_id).await?;
     crate::endpoints::util::set_content_in_place(raw, &content)
 }
 
-/// `fullItemContent`.
+/// `fullItemContent`. Accepts both the object map and the array shape the
+/// export path handles, so a fallback never fails on a container mismatch.
 pub fn full_item_content(v: &Value, item_id: &str) -> (String, String, bool) {
-    let item = match v
-        .get("data")
-        .and_then(|d| d.get("item_infos"))
-        .and_then(|i| i.get(item_id))
-    {
+    let infos = match v.get("data").and_then(|d| d.get("item_infos")) {
+        Some(i) => i,
+        None => return (String::new(), String::new(), false),
+    };
+    let item = match infos {
+        Value::Object(map) => map.get(item_id),
+        Value::Array(list) => list.iter().find(|item| {
+            item.get("item_id").and_then(Value::as_str) == Some(item_id)
+                || item.get("itemId").and_then(Value::as_str) == Some(item_id)
+                || item.get("id").and_then(Value::as_str) == Some(item_id)
+        }),
+        _ => None,
+    };
+    let item = match item {
         Some(i) => i,
         None => return (String::new(), String::new(), false),
     };

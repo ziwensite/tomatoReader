@@ -186,7 +186,7 @@ cargo test --offline -p fqapi_core   # 核心协议与回归测试
 .\tools\check-format.ps1              # rustfmt 覆盖检查
 ```
 
-`fqapi_core` 当前 **193 项通过**。另有 6 项用例需要 Windows 开发者模式（创建符号链接需 `SeCreateSymbolicLinkPrivilege`），未开启时以 `os error 1314` 失败——这是环境限制，不是回归。
+`fqapi_core` 当前 **194 项通过**。另有 6 项用例需要 Windows 开发者模式（创建符号链接需 `SeCreateSymbolicLinkPrivilege`），未开启时以 `os error 1314` 失败——这是环境限制，不是回归。
 
 ---
 
