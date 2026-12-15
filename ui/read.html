@@ -118,7 +118,9 @@
             font-size: 14px;
             font-weight: 600;
             line-height: 1.35;
-            white-space: nowrap;
+            /* "pre" keeps the two-space gap after the chapter number that
+             * formatChapterTitle inserts; "nowrap" would collapse them. */
+            white-space: pre;
             overflow: hidden;
             text-overflow: ellipsis;
         }
@@ -1679,6 +1681,15 @@
                 || /^(序章|序言|楔子|引子|番外|尾声|终章|后记|前言)([\s：:·—-]|$)/.test(line);
         }
 
+        // Upstream titles often cram the chapter number against the name
+        // ("第九章盐荒窥商机"). Normalize to "第九章  盐荒窥商机" with two
+        // spaces after the number marker; comparison helpers strip whitespace
+        // before matching, so this never affects heading detection.
+        function formatChapterTitle(text) {
+            return String(text || "").trim()
+                .replace(/^(第[0-9零〇一二三四五六七八九十百千两]+[章节回卷篇部集])\s*/, "$1  ");
+        }
+
         // The chapter title must read as a centered, bold heading no matter
         // how the upstream body delivers it. Prefer promoting the first node
         // when it repeats the title; otherwise render the title from the TOC
@@ -1686,7 +1697,7 @@
         function createChapterHeading(title) {
             const heading = document.createElement("p");
             heading.className = "reader-chapter-heading";
-            heading.textContent = String(title || "");
+            heading.textContent = formatChapterTitle(title);
             return heading;
         }
 
@@ -1719,6 +1730,11 @@
                     || matchesChapterTitle(first.textContent, title)
                     || looksLikeChapterHeading(first.textContent))) {
                     first.classList.add("reader-chapter-heading");
+                    // Reformat plain headings only; one with inline markup
+                    // (e.g. <strong>) keeps its original structure.
+                    if (!first.querySelector("*")) {
+                        first.textContent = formatChapterTitle(first.textContent);
+                    }
                 } else if (title && fragment.childNodes.length) {
                     fragment.insertBefore(createChapterHeading(title), fragment.firstChild);
                 }
@@ -1772,7 +1788,9 @@
             }
             paragraphs.forEach((paragraph, index) => {
                 const p = document.createElement("p");
-                p.textContent = paragraph;
+                p.textContent = (index === 0 && firstIsHeading)
+                    ? formatChapterTitle(paragraph)
+                    : paragraph;
                 if (index === 0 && firstIsHeading) {
                     p.className = "reader-chapter-heading";
                 }
@@ -1793,7 +1811,7 @@
             } else {
                 renderTextContent(content, chapter.title);
             }
-            chapterTitleEl.textContent = chapter.title;
+            chapterTitleEl.textContent = formatChapterTitle(chapter.title);
             updateProgress();
             document.title = `${chapter.title} - 章节阅读`;
             schedulePagination(restorePage ? "restore" : "reset");
