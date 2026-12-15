@@ -4458,7 +4458,7 @@ dependencies = [
 
 [[package]]
 name = "tomato-reader"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "fqapi_core",
  "log",
