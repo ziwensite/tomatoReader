@@ -933,10 +933,18 @@
                     </div>
 
                     <div class="setting-row">
-                        <label for="paddingInput">页边距</label>
+                        <label for="paddingYInput">上下边距</label>
                         <div class="range-row">
-                            <input id="paddingInput" type="range" min="4" max="80" step="2">
-                            <span class="range-value" id="paddingValue">42 px</span>
+                            <input id="paddingYInput" type="range" min="0" max="80" step="1">
+                            <span class="range-value" id="paddingYValue">17 px</span>
+                        </div>
+                    </div>
+
+                    <div class="setting-row">
+                        <label for="paddingXInput">左右边距</label>
+                        <div class="range-row">
+                            <input id="paddingXInput" type="range" min="4" max="80" step="1">
+                            <span class="range-value" id="paddingXValue">42 px</span>
                         </div>
                     </div>
 
@@ -1050,10 +1058,10 @@
             night: { lightBackground: "#12151a", lightText: "#b9c2cf", darkBackground: "#0b0e12", darkText: "#aeb8c6" }
         };
         const READER_PRESETS = {
-            default: { fontSize: 20, lineHeight: 1.9, paragraphGap: 0.5, indent: 2, letterSpacing: 0, fontWeight: 400, readerWidth: 720, padding: 42, imageWidth: 100, textAlign: "justify" },
-            compact: { fontSize: 18, lineHeight: 1.6, paragraphGap: 0.6, indent: 2, letterSpacing: 0, fontWeight: 400, readerWidth: 860, padding: 28, imageWidth: 90, textAlign: "justify" },
-            relaxed: { fontSize: 22, lineHeight: 2.3, paragraphGap: 1.8, indent: 0, letterSpacing: 0.03, fontWeight: 400, readerWidth: 640, padding: 56, imageWidth: 100, textAlign: "left" },
-            classic: { fontSize: 21, lineHeight: 2.0, paragraphGap: 1.2, indent: 2, letterSpacing: 0.05, fontWeight: 400, readerWidth: 680, padding: 48, imageWidth: 100, textAlign: "justify" }
+            default: { fontSize: 20, lineHeight: 1.9, paragraphGap: 0.5, indent: 2, letterSpacing: 0, fontWeight: 400, readerWidth: 720, paddingX: 42, paddingY: 17, imageWidth: 100, textAlign: "justify" },
+            compact: { fontSize: 18, lineHeight: 1.6, paragraphGap: 0.6, indent: 2, letterSpacing: 0, fontWeight: 400, readerWidth: 860, paddingX: 28, paddingY: 11, imageWidth: 90, textAlign: "justify" },
+            relaxed: { fontSize: 22, lineHeight: 2.3, paragraphGap: 1.8, indent: 0, letterSpacing: 0.03, fontWeight: 400, readerWidth: 640, paddingX: 56, paddingY: 22, imageWidth: 100, textAlign: "left" },
+            classic: { fontSize: 21, lineHeight: 2.0, paragraphGap: 1.2, indent: 2, letterSpacing: 0.05, fontWeight: 400, readerWidth: 680, paddingX: 48, paddingY: 19, imageWidth: 100, textAlign: "justify" }
         };
         // The animation modes the reader offers. "slide" is the browser's
         // own smooth scroll (the columns move sideways), the others are
@@ -1061,7 +1069,7 @@
         const PAGE_ANIMATIONS = ["none", "fade", "slide", "curl", "book", "ripple"];
         const READER_DEFAULTS = {
             fontSize: 20, lineHeight: 1.9, paragraphGap: 0.5, indent: 2,
-            letterSpacing: 0, fontWeight: 400, readerWidth: 720, padding: 42,
+            letterSpacing: 0, fontWeight: 400, readerWidth: 720, paddingX: 42, paddingY: 17,
             imageWidth: 100, textAlign: "justify", pageLayout: "single",
             pageAnimation: "fade",
             lightBackground: "#ffffff", lightText: "#1f2937",
@@ -1110,7 +1118,8 @@
         const indentInput = document.getElementById("indentInput");
         const letterSpacingInput = document.getElementById("letterSpacingInput");
         const fontWeightInput = document.getElementById("fontWeightInput");
-        const paddingInput = document.getElementById("paddingInput");
+        const paddingXInput = document.getElementById("paddingXInput");
+        const paddingYInput = document.getElementById("paddingYInput");
         const imageWidthInput = document.getElementById("imageWidthInput");
         const fontSizeValue = document.getElementById("fontSizeValue");
         const lineHeightValue = document.getElementById("lineHeightValue");
@@ -1118,7 +1127,8 @@
         const indentValue = document.getElementById("indentValue");
         const letterSpacingValue = document.getElementById("letterSpacingValue");
         const fontWeightValue = document.getElementById("fontWeightValue");
-        const paddingValue = document.getElementById("paddingValue");
+        const paddingXValue = document.getElementById("paddingXValue");
+        const paddingYValue = document.getElementById("paddingYValue");
         const imageWidthValue = document.getElementById("imageWidthValue");
         const fontFamilyChoiceGroup = document.getElementById("fontFamilyChoiceGroup");
         const textAlignChoiceGroup = document.getElementById("textAlignChoiceGroup");
@@ -1156,7 +1166,12 @@
                     letterSpacing: num(saved.letterSpacing, d.letterSpacing, -0.05, 0.3),
                     fontWeight: num(saved.fontWeight, d.fontWeight, 300, 700),
                     readerWidth: num(saved.readerWidth, d.readerWidth, 280, 1200),
-                    padding: num(saved.padding, d.padding, 4, 80),
+                    // Legacy single "padding" mapped y to x * 0.4; carry it
+                    // over once so the two new sliders start from the old look.
+                    paddingX: num(saved.paddingX ?? saved.padding, d.paddingX, 4, 80),
+                    paddingY: saved.paddingY !== undefined
+                        ? num(saved.paddingY, d.paddingY, 0, 80)
+                        : num(Math.round((saved.padding ?? d.paddingX) * 0.4), d.paddingY, 0, 80),
                     imageWidth: num(saved.imageWidth, d.imageWidth, 40, 100),
                     textAlign: ["justify", "left", "center", "right"].includes(saved.textAlign) ? saved.textAlign : d.textAlign,
                     pageLayout: ["single", "spread"].includes(saved.pageLayout) ? saved.pageLayout : d.pageLayout,
@@ -1456,8 +1471,8 @@
             root.setProperty("--reader-width", `${readerSettings.readerWidth}px`);
             root.setProperty("--reader-paragraph-gap", `${readerSettings.paragraphGap}em`);
             root.setProperty("--reader-indent", `${readerSettings.indent}em`);
-            root.setProperty("--reader-padding-x", `${readerSettings.padding}px`);
-            root.setProperty("--reader-padding-y", `${Math.round(readerSettings.padding * 0.4)}px`);
+            root.setProperty("--reader-padding-x", `${readerSettings.paddingX}px`);
+            root.setProperty("--reader-padding-y", `${readerSettings.paddingY}px`);
             root.setProperty("--reader-font-weight", String(readerSettings.fontWeight));
             root.setProperty("--reader-letter-spacing", `${readerSettings.letterSpacing}em`);
             root.setProperty("--reader-text-align", readerSettings.textAlign);
@@ -1477,7 +1492,8 @@
             setRange(indentInput, indentValue, readerSettings.indent, v => `${Number(v).toFixed(1)} em`);
             setRange(letterSpacingInput, letterSpacingValue, readerSettings.letterSpacing, v => `${Number(v).toFixed(2)} em`);
             setRange(fontWeightInput, fontWeightValue, readerSettings.fontWeight, v => ({300:"细体",400:"常规",500:"中等",600:"半粗",700:"粗体"})[v] || v);
-            setRange(paddingInput, paddingValue, readerSettings.padding, v => `${v} px`);
+            setRange(paddingXInput, paddingXValue, readerSettings.paddingX, v => `${v} px`);
+            setRange(paddingYInput, paddingYValue, readerSettings.paddingY, v => `${v} px`);
             setRange(imageWidthInput, imageWidthValue, readerSettings.imageWidth, v => `${v} %`);
 
             const syncChoice = (group, attr, value) => {
@@ -2053,7 +2069,8 @@
         bindRange(indentInput, "indent");
         bindRange(letterSpacingInput, "letterSpacing");
         bindRange(fontWeightInput, "fontWeight");
-        bindRange(paddingInput, "padding");
+        bindRange(paddingXInput, "paddingX");
+        bindRange(paddingYInput, "paddingY");
         bindRange(imageWidthInput, "imageWidth");
 
         fontFamilyChoiceGroup.addEventListener("click", event => {
