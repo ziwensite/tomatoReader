@@ -575,7 +575,11 @@
             max-width: none;
             margin: 0;
             height: 100%;
-            column-width: var(--page-width, 720px);
+            /* Exact column count, not a column-width suggestion: the browser
+             * then lays every column at (W+gap)/n exactly, so the scroll
+             * stride matches the real column starts and page turns never
+             * shear a sliver of the previous column into view. */
+            column-count: var(--page-columns, 1);
             column-gap: 48px;
             /* Balance would spread the chapter evenly over all columns, so
              * every page ends with the same blank band above the footer.
@@ -730,7 +734,10 @@
             background: rgba(9, 14, 20, 0.46);
         }
 
-        @media (max-width: 720px) {
+        /* 760 mirrors the shell's min_inner_width (desktop/src/main.rs), so
+         * the compact paddings kick in exactly at the smallest legal window
+         * instead of leaving a band where the roomy paddings barely fit. */
+        @media (max-width: 760px) {
             .app-shell {
                 padding: 8px;
             }
@@ -1239,15 +1246,23 @@
             const style = getComputedStyle(readerSurface);
             const padding = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
             const available = Math.max(320, readerSurface.clientWidth - padding);
-            const width = pageStep() === 2 ? Math.max(240, (available - 48) / 2) : available;
-            contentEl.style.setProperty("--page-width", `${Math.floor(width)}px`);
+            const cols = pageStep();
+            const width = cols === 2 ? Math.max(240, (available - 48) / 2) : available;
+            // Keep the raw float: rounding here is what let the real column
+            // width drift from the scroll stride and clip page edges.
+            contentEl.style.setProperty("--page-columns", String(cols));
+            contentEl.style.setProperty("--page-width", `${width}px`);
         }
 
         function pageStride() {
-            const style = getComputedStyle(contentEl);
-            const width = Number.parseFloat(style.columnWidth) || readerSettings.readerWidth || 720;
-            const gap = Number.parseFloat(style.columnGap) || 48;
-            return width + gap;
+            // The distance between real column starts is (available+gap)/cols
+            // when column-count is exact; derive it from layout instead of
+            // trusting the column-width suggestion.
+            const cols = pageStep();
+            const style = getComputedStyle(readerSurface);
+            const padding = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+            const available = Math.max(320, readerSurface.clientWidth - padding);
+            return (available + 48) / cols;
         }
 
         function refreshPageCount() {
