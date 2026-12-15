@@ -1632,6 +1632,16 @@
             return Boolean(body) && body === heading;
         }
 
+        // Upstream and TOC often spell the same chapter number differently
+        // ("第四章" vs "第4章"). If the body's first line is already a
+        // chapter heading, promote it as-is instead of prepending a second
+        // heading from the TOC — otherwise one chapter shows up twice.
+        function looksLikeChapterHeading(text) {
+            const line = String(text || "").trim();
+            return /^第[0-9零〇一二三四五六七八九十百千两]+[章节回卷篇部集]/.test(line)
+                || /^(序章|序言|楔子|引子|番外|尾声|终章|后记|前言)([\s：:·—-]|$)/.test(line);
+        }
+
         // The chapter title must read as a centered, bold heading no matter
         // how the upstream body delivers it. Prefer promoting the first node
         // when it repeats the title; otherwise render the title from the TOC
@@ -1659,12 +1669,18 @@
             });
 
             const firstNode = fragment.firstChild;
-            if (firstNode && firstNode.nodeType === Node.TEXT_NODE
-                && matchesChapterTitle(firstNode.textContent, title)) {
-                fragment.replaceChild(createChapterHeading(title), firstNode);
+            const firstIsHeading = firstNode && (
+                matchesChapterTitle(firstNode.textContent, title)
+                || looksLikeChapterHeading(firstNode.textContent)
+            );
+            if (firstIsHeading && firstNode.nodeType === Node.TEXT_NODE) {
+                const heading = createChapterHeading(firstNode.textContent.trim());
+                fragment.replaceChild(heading, firstNode);
             } else {
                 const first = fragment.firstElementChild;
-                if (first && (/^h[1-6]$/i.test(first.tagName) || matchesChapterTitle(first.textContent, title))) {
+                if (first && (/^h[1-6]$/i.test(first.tagName)
+                    || matchesChapterTitle(first.textContent, title)
+                    || looksLikeChapterHeading(first.textContent))) {
                     first.classList.add("reader-chapter-heading");
                 } else if (title && fragment.childNodes.length) {
                     fragment.insertBefore(createChapterHeading(title), fragment.firstChild);
@@ -1710,15 +1726,17 @@
                 contentEl.innerHTML = '<p class="reader-empty">这一章暂时没有可显示的正文内容。</p>';
                 return;
             }
-            // If the body does not begin with the title, render it from the
-            // TOC metadata so the heading is never silently lost.
-            if (title && !matchesChapterTitle(paragraphs[0], title)) {
+            // Promote a heading-shaped first line as-is; only supply a title
+            // from the TOC when the body truly opens with ordinary text.
+            const firstIsHeading = matchesChapterTitle(paragraphs[0], title)
+                || looksLikeChapterHeading(paragraphs[0]);
+            if (title && !firstIsHeading) {
                 contentEl.appendChild(createChapterHeading(title));
             }
             paragraphs.forEach((paragraph, index) => {
                 const p = document.createElement("p");
                 p.textContent = paragraph;
-                if (index === 0 && matchesChapterTitle(paragraph, title)) {
+                if (index === 0 && firstIsHeading) {
                     p.className = "reader-chapter-heading";
                 }
                 contentEl.appendChild(p);
