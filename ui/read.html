@@ -26,7 +26,7 @@
             --reader-font-size: 20px;
             --reader-line-height: 1.9;
             --reader-width: 720px;
-            --reader-paragraph-gap: 1.15em;
+            --reader-paragraph-gap: 0.5em;
             --reader-indent: 2em;
             --reader-padding-x: 42px;
             --reader-padding-y: 28px;
@@ -577,6 +577,11 @@
             height: 100%;
             column-width: var(--page-width, 720px);
             column-gap: 48px;
+            /* Balance would spread the chapter evenly over all columns, so
+             * every page ends with the same blank band above the footer.
+             * Sequential fill is what a book page does: full pages first,
+             * blank remainder only on the last one. */
+            column-fill: auto;
             overflow-x: auto;
             overflow-y: hidden;
             scrollbar-width: none;
@@ -587,8 +592,10 @@
             display: none;
         }
 
-        body.page-mode .reader-content p,
-        body.page-mode .reader-content .reader-text-block,
+        /* Only images are atomic across page breaks. Paragraphs used to carry
+         * break-inside: avoid here, which shoved any paragraph that did not
+         * fully fit onto the next page and left a tall blank band above the
+         * footer - books break paragraphs across pages, and so do we. */
         body.page-mode .reader-content img,
         body.page-mode .reader-content figure {
             break-inside: avoid;
@@ -897,7 +904,7 @@
                         <label for="paragraphGapInput">段距</label>
                         <div class="range-row">
                             <input id="paragraphGapInput" type="range" min="0" max="3" step="0.05">
-                            <span class="range-value" id="paragraphGapValue">1.15 em</span>
+                            <span class="range-value" id="paragraphGapValue">0.50 em</span>
                         </div>
                     </div>
 
@@ -1043,7 +1050,7 @@
             night: { lightBackground: "#12151a", lightText: "#b9c2cf", darkBackground: "#0b0e12", darkText: "#aeb8c6" }
         };
         const READER_PRESETS = {
-            default: { fontSize: 20, lineHeight: 1.9, paragraphGap: 1.15, indent: 2, letterSpacing: 0, fontWeight: 400, readerWidth: 720, padding: 42, imageWidth: 100, textAlign: "justify" },
+            default: { fontSize: 20, lineHeight: 1.9, paragraphGap: 0.5, indent: 2, letterSpacing: 0, fontWeight: 400, readerWidth: 720, padding: 42, imageWidth: 100, textAlign: "justify" },
             compact: { fontSize: 18, lineHeight: 1.6, paragraphGap: 0.6, indent: 2, letterSpacing: 0, fontWeight: 400, readerWidth: 860, padding: 28, imageWidth: 90, textAlign: "justify" },
             relaxed: { fontSize: 22, lineHeight: 2.3, paragraphGap: 1.8, indent: 0, letterSpacing: 0.03, fontWeight: 400, readerWidth: 640, padding: 56, imageWidth: 100, textAlign: "left" },
             classic: { fontSize: 21, lineHeight: 2.0, paragraphGap: 1.2, indent: 2, letterSpacing: 0.05, fontWeight: 400, readerWidth: 680, padding: 48, imageWidth: 100, textAlign: "justify" }
@@ -1053,7 +1060,7 @@
         // CSS keyframes played on the scrolling surface.
         const PAGE_ANIMATIONS = ["none", "fade", "slide", "curl", "book", "ripple"];
         const READER_DEFAULTS = {
-            fontSize: 20, lineHeight: 1.9, paragraphGap: 1.15, indent: 2,
+            fontSize: 20, lineHeight: 1.9, paragraphGap: 0.5, indent: 2,
             letterSpacing: 0, fontWeight: 400, readerWidth: 720, padding: 42,
             imageWidth: 100, textAlign: "justify", pageLayout: "single",
             pageAnimation: "fade",
@@ -1139,7 +1146,12 @@
                 return {
                     fontSize: num(saved.fontSize, d.fontSize, 14, 40),
                     lineHeight: num(saved.lineHeight, d.lineHeight, 1.3, 3),
-                    paragraphGap: num(saved.paragraphGap, d.paragraphGap, 0, 3),
+                    // 1.15 was the shipped default for a long time; treat a
+                    // stored 1.15 as "never touched" and move it to the
+                    // tightened default instead of keeping the airy look.
+                    paragraphGap: saved.paragraphGap === 1.15
+                        ? d.paragraphGap
+                        : num(saved.paragraphGap, d.paragraphGap, 0, 3),
                     indent: num(saved.indent, d.indent, 0, 4),
                     letterSpacing: num(saved.letterSpacing, d.letterSpacing, -0.05, 0.3),
                     fontWeight: num(saved.fontWeight, d.fontWeight, 300, 700),
