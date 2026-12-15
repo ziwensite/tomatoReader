@@ -317,7 +317,7 @@
 
         .reader-surface {
             min-height: calc(100vh - 190px);
-            padding: var(--reader-padding-y) clamp(4px, var(--reader-padding-x), var(--reader-padding-x));
+            padding: var(--reader-padding-y) var(--reader-padding-x);
             background: transparent;
             color: inherit;
         }
@@ -749,8 +749,9 @@
 
             .reader-surface {
                 min-height: auto;
-                padding: 10px 4px 12px;
                 border-radius: 10px;
+                /* No padding override here: the vertical/horizontal margin
+                 * sliders own these values at every window width. */
             }
 
             /* The top bar stays on one line even at the smallest window:
