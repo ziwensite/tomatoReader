@@ -2382,8 +2382,25 @@
             invalidatePageCache();
             schedulePagination("keep");
         });
+        // The shell (pc.js) applies its global fontScale/lineHeight on
+        // DOMContentLoaded, which fires after this inline script. That write
+        // lands on the same --reader-font-size/--reader-line-height variables
+        // this page owns, so re-apply the reader's own settings afterwards.
+        // Also re-apply whenever a global prefs change touches those variables.
+        function reapplyReaderSettings() {
+            applyReaderSettings();
+            invalidatePageCache();
+            schedulePagination("keep");
+        }
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", reapplyReaderSettings, { once: true });
+        }
         document.addEventListener("tomato-reader:prefs", event => {
-            if (event.detail?.name === "sidebarCollapsed") {
+            const name = event.detail?.name;
+            if (name === "fontScale" || name === "lineHeight") {
+                reapplyReaderSettings();
+            }
+            if (name === "sidebarCollapsed") {
                 invalidatePageCache();
                 schedulePagination("keep");
             }
