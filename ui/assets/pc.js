@@ -29,7 +29,7 @@
         [SHELF_KEY]: "fqpc_shelf_v1",
         [PREFS_KEY]: "fqpc_prefs_v1",
     };
-    const VERSION = "1.0.1";
+    const VERSION = "1.0.0";
     const SEARCH_HISTORY_KEY = "tomato-reader_search_history_v1";
 
     const PAGES = {
