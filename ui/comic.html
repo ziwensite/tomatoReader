@@ -33,8 +33,10 @@
         .item.active{background:var(--accent-soft);border-color:rgba(47,111,237,.28);color:var(--accent);font-weight:700}
         .setting{display:grid;gap:8px;margin-top:16px}
         .setting label{color:var(--text-soft);font-size:13px}
-        .reader-card{display:flex;flex-direction:column;height:calc(100vh - 20px);padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--reader-bg);color:var(--reader-text);backdrop-filter:blur(18px);box-shadow:var(--shadow)}
-        .reader-meta{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px;padding:0 2px;height:40px}
+        .reader-card{position:relative;display:flex;flex-direction:column;height:calc(100vh - 20px);padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--reader-bg);color:var(--reader-text);backdrop-filter:blur(18px);box-shadow:var(--shadow)}
+        /* The top bar floats above the content instead of taking layout space,
+         * matching read/listen/video: it fades out on idle and returns on pointer move. */
+        .reader-meta{position:absolute;top:0;left:0;right:0;z-index:20;display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:40px;padding:10px 14px;background:var(--reader-bg);background:color-mix(in srgb,var(--reader-bg) 92%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);transition:opacity .18s ease,transform .18s ease}
         .reader-meta-left,.reader-meta-right{display:flex;align-items:center;gap:10px;min-width:0}
         .reader-meta-left{flex:1 1 auto;transition:opacity .18s ease,transform .18s ease}
         .reader-meta-right{flex:0 0 auto}
@@ -42,7 +44,7 @@
         .reader-footer{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;padding:8px 2px 0;font-size:12px;color:var(--text-soft)}
         /* Only the top controls hide on idle; the footer carries the progress
          * and the chapter title, which the text reader keeps visible too. */
-        body.chrome-hidden .reader-actions,body.chrome-hidden .reader-meta-left{opacity:0;pointer-events:none;transform:translateY(-6px)}
+        body.chrome-hidden .reader-meta{opacity:0;pointer-events:none;transform:translateY(-8px)}
         .reader-surface{flex:1;min-height:0;width:100%;overflow-y:auto;overflow-x:hidden;padding:var(--reader-padding-y) clamp(4px,var(--reader-padding-x),var(--reader-padding-x));background:transparent;color:inherit}
         .reader-content{width:100%;max-width:none;margin:0}
         .images{display:grid;gap:var(--comic-gap,8px);justify-items:center}

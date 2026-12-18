@@ -230,6 +230,7 @@
         }
 
         .reader-card {
+            position: relative;
             display: flex;
             flex-direction: column;
             height: calc(100vh - 8px);
@@ -239,15 +240,23 @@
         }
 
         .reader-meta {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 20;
             display: flex;
             justify-content: space-between;
             gap: 12px;
             align-items: center;
-            margin-bottom: 4px;
-            padding: 0 2px;
-            /* Fixed height: the top bar of the four reader pages must be
-             * exactly the same, so switching pages never shifts the body. */
-            height: 40px;
+            min-height: 40px;
+            padding: 10px 14px;
+            background: var(--reader-bg);
+            background: color-mix(in srgb, var(--reader-bg) 92%, transparent);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--line);
+            transition: opacity .18s ease, transform .18s ease;
         }
 
         .reader-meta-left,
@@ -276,11 +285,10 @@
 
         /* Only the top controls hide on idle; the footer carries the progress
          * and the show title, which the text reader keeps visible too. */
-        body.chrome-hidden .reader-actions,
-        body.chrome-hidden .reader-meta-left {
+        body.chrome-hidden .reader-meta {
             opacity: 0;
             pointer-events: none;
-            transform: translateY(-6px);
+            transform: translateY(-8px);
         }
 
         /* The player fills the available stage instead of a fixed 1080px
@@ -341,30 +349,6 @@
             max-height: 100%;
             background: var(--player-bg);
             object-fit: contain;
-        }
-
-        .controls {
-            width: 100%;
-            max-width: none;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-
-        .control-groups {
-            display: flex;
-            align-items: center;
-            gap: 18px;
-            flex-wrap: wrap;
-        }
-
-        .control-actions {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
         }
 
         .speed-row {
@@ -477,7 +461,6 @@
         @media (max-width: 900px) {
             .app-shell { padding: 4px; }
             .reader-card { height: calc(100vh - 8px); }
-            .controls { gap: 12px; }
         }
 
         @media (max-width: 560px) {
@@ -485,16 +468,6 @@
                 white-space: normal;
                 overflow: visible;
                 text-overflow: clip;
-            }
-
-            .controls,
-            .speed-row,
-            .control-actions {
-                width: 100%;
-            }
-
-            .control-actions {
-                justify-content: space-between;
             }
 
             .panel {
@@ -561,12 +534,6 @@
                         <!-- The episode is named in the top bar and the drama
                              name in the footer; a second title under the
                              player would only repeat them. -->
-                        <div class="controls">
-                            <div class="control-actions">
-                                <button class="chip" type="button" id="restartBtn" disabled><i class="fas fa-undo"></i> 从头播放</button>
-                                <label class="remember-option"><input id="rememberProgressInput" type="checkbox" checked><span>记住播放进度</span></label>
-                            </div>
-                        </div>
                     </div>
                 </div>
 
@@ -589,6 +556,9 @@
                 <button class="chip" type="button" data-speed="1.5">1.5x</button>
                 <button class="chip" type="button" data-speed="2">2.0x</button>
             </div>
+        </div>
+        <div class="panel-section">
+            <label class="remember-option"><input id="rememberProgressInput" type="checkbox" checked><span>记住播放进度</span></label>
         </div>
         <div class="panel-section">
             <p class="setting-label">清晰度</p>
@@ -652,7 +622,6 @@
         const qualityRow = document.getElementById("qualityRow");
         const qualityGroup = document.getElementById("qualityGroup");
         const qualityEmptyHint = document.getElementById("qualityEmptyHint");
-        const restartBtn = document.getElementById("restartBtn");
         const rememberProgressInput = document.getElementById("rememberProgressInput");
         const prevBtn = document.getElementById("prevBtn");
         const nextBtn = document.getElementById("nextBtn");
@@ -910,7 +879,6 @@
             const generation = ++episodeGeneration;
             saveProgress();
             activeItemId = "";
-            restartBtn.disabled = true;
             if (metadataHandler) video.removeEventListener("loadedmetadata", metadataHandler);
             metadataHandler = null;
             video.pause();
@@ -948,7 +916,6 @@
                     if (generation !== episodeGeneration) return;
                     metadataHandler = null;
                     activeItemId = current.id;
-                    restartBtn.disabled = false;
                     fitVideoToStage();
                     if (rememberProgress && saved > 0 && saved < video.duration) video.currentTime = saved;
                     renderSpeed();
@@ -981,14 +948,6 @@
             rememberProgress = event.target.checked;
             appStorage.setItem(REMEMBER_KEY, String(rememberProgress));
         });
-        restartBtn.addEventListener("click", () => {
-            const id = activeItemId || itemId;
-            if (!id || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
-            appStorage.removeItem(progressKey(id));
-            video.currentTime = 0;
-            video.play().catch(() => setStatus("播放失败，请重试"));
-        });
-
         prevBtn.addEventListener("click", () => goToIndex(currentIndex - 1, true));
         nextBtn.addEventListener("click", () => goToIndex(currentIndex + 1, true));
         catalogToggle.addEventListener("click", () => togglePanel("catalogPanel"));

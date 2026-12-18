@@ -83,6 +83,7 @@
         }
 
         .reader-card {
+            position: relative;
             display: flex;
             flex-direction: column;
             height: calc(100vh - 20px);
@@ -95,16 +96,27 @@
             box-shadow: var(--shadow);
         }
 
+        /* The top bar floats above the content instead of taking layout
+         * space, so all four reader pages share the same immersive rhythm.
+         * It fades out on idle and is revealed again on pointer movement. */
         .reader-meta {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 20;
             display: flex;
             justify-content: space-between;
             gap: 12px;
             align-items: center;
-            margin-bottom: 10px;
-            padding: 0 2px;
-            /* Fixed height: the top bar of the four reader pages must be
-             * exactly the same, so switching pages never shifts the body. */
-            height: 40px;
+            min-height: 40px;
+            padding: 10px 14px;
+            background: var(--reader-bg);
+            background: color-mix(in srgb, var(--reader-bg) 92%, transparent);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--line);
+            transition: opacity .18s ease, transform .18s ease;
         }
 
         .reader-meta-left,
@@ -135,11 +147,10 @@
          * content, and the shell asks for the controls back when the pointer
          * returns to the top edge. The footer stays: it carries the progress
          * and the track title, which the reader keeps visible too. */
-        body.chrome-hidden .reader-actions,
-        body.chrome-hidden .reader-meta-left {
+        body.chrome-hidden .reader-meta {
             opacity: 0;
             pointer-events: none;
-            transform: translateY(-6px);
+            transform: translateY(-8px);
         }
 
         .title-group {
