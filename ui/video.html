@@ -75,7 +75,7 @@
         .app-shell {
             max-width: none;
             margin: 0;
-            padding: 10px;
+            padding: 4px;
             height: 100vh;
             overflow: hidden;
         }
@@ -180,6 +180,23 @@
             border-top: 1px solid var(--line);
         }
 
+        .setting-label {
+            margin: 0 0 10px;
+            font-size: 13px;
+            color: var(--text-soft);
+        }
+
+        .setting-hint {
+            margin: 10px 0 0;
+            font-size: 12px;
+            color: var(--text-soft);
+        }
+
+        .quality-row[hidden],
+        .setting-hint[hidden] {
+            display: none !important;
+        }
+
         .toc-list {
             display: grid;
             gap: 8px;
@@ -215,8 +232,8 @@
         .reader-card {
             display: flex;
             flex-direction: column;
-            height: calc(100vh - 20px);
-            padding: 8px;
+            height: calc(100vh - 8px);
+            padding: 4px;
             background: var(--reader-bg);
             color: var(--reader-text);
         }
@@ -226,7 +243,7 @@
             justify-content: space-between;
             gap: 12px;
             align-items: center;
-            margin-bottom: 10px;
+            margin-bottom: 4px;
             padding: 0 2px;
             /* Fixed height: the top bar of the four reader pages must be
              * exactly the same, so switching pages never shifts the body. */
@@ -266,8 +283,9 @@
             transform: translateY(-6px);
         }
 
-        /* The stage keeps the reader's padding rhythm, but the video itself is
-         * the only thing that may grow: a portrait drama must not be cropped. */
+        /* The player fills the available stage instead of a fixed 1080px
+         * island. Intrinsic video ratio is kept by max-width/max-height, so
+         * landscape and portrait shorts are both shown without cropping. */
         .reader-surface {
             flex: 1;
             min-height: 0;
@@ -275,33 +293,40 @@
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 10px;
+            gap: 4px;
             width: 100%;
-            overflow: auto;
-            padding: var(--reader-padding-y) clamp(4px, var(--reader-padding-x), var(--reader-padding-x));
+            overflow: hidden;
+            padding: 4px;
             background: transparent;
             color: inherit;
         }
 
         .reader-content {
+            flex: 1;
+            min-height: 0;
             width: 100%;
             max-width: none;
             margin: 0;
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 10px;
+            justify-content: center;
+            gap: 4px;
         }
 
         .stage {
+            flex: 1;
+            min-height: 0;
             width: 100%;
             display: flex;
+            align-items: center;
             justify-content: center;
         }
 
         .card {
-            width: 100%;
-            max-width: 1080px;
+            display: flex;
+            max-width: 100%;
+            max-height: 100%;
             border-radius: 12px;
             overflow: hidden;
             background: var(--player-bg);
@@ -310,22 +335,17 @@
 
         .card video {
             display: block;
-            width: 100%;
-            aspect-ratio: 16 / 9;
+            width: auto;
+            height: auto;
+            max-width: 100%;
+            max-height: 100%;
             background: var(--player-bg);
             object-fit: contain;
         }
 
-        .card video.is-portrait {
-            width: min(100%, 420px);
-            aspect-ratio: 9 / 16;
-            max-height: min(70vh, 860px);
-            margin: 0 auto;
-        }
-
         .controls {
             width: 100%;
-            max-width: 1080px;
+            max-width: none;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -432,7 +452,7 @@
             display: grid;
             grid-template-columns: 1fr auto 1fr;
             gap: 12px;
-            padding: 8px 2px 0;
+            padding: 4px 2px 0;
             font-size: 12px;
             color: var(--text-soft);
         }
@@ -444,16 +464,19 @@
             text-overflow: ellipsis;
         }
 
-        #pageIndicator {
+        #playerStatus {
             text-align: right;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .overlay { display: none; }
         .overlay.is-open { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(9, 14, 20, 0.46); }
 
         @media (max-width: 900px) {
-            .app-shell { padding: 8px; }
-            .reader-card { height: calc(100vh - 16px); }
+            .app-shell { padding: 4px; }
+            .reader-card { height: calc(100vh - 8px); }
             .controls { gap: 12px; }
         }
 
@@ -484,14 +507,14 @@
                 text-align: center;
             }
 
-            #pageIndicator { text-align: center; }
+            #playerStatus { text-align: center; }
         }
     </style>
     <link rel="stylesheet" href="/assets/pc.css">
     <script src="/assets/pc.js"></script>
 </head>
 <body>
-    <div class="overlay" id="overlay" onclick="closeCatalog()"></div>
+    <div class="overlay" id="overlay" onclick="closePanels()"></div>
     <div class="app-shell">
         <div class="layout">
             <section class="reader-card">
@@ -515,6 +538,9 @@
                             <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录" title="剧集目录">
                                 <i class="fas fa-list-ul"></i>
                             </button>
+                            <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置" title="播放设置">
+                                <i class="fas fa-sliders-h"></i>
+                            </button>
                             <button class="icon-btn" type="button" id="favoriteBtn" aria-label="加入收藏" title="加入收藏">
                                 <i class="fas fa-star"></i>
                             </button>
@@ -536,26 +562,10 @@
                              name in the footer; a second title under the
                              player would only repeat them. -->
                         <div class="controls">
-                            <div class="control-groups">
-                                <div class="speed-row">
-                                    <button class="chip" type="button" data-speed="1">1.0x</button>
-                                    <button class="chip" type="button" data-speed="1.25">1.25x</button>
-                                    <button class="chip" type="button" data-speed="1.5">1.5x</button>
-                                    <button class="chip" type="button" data-speed="2">2.0x</button>
-                                </div>
-                                <!-- The tier picker lives next to the speed
-                                     chips: a 12px control buried in the footer
-                                     was effectively invisible. -->
-                                <div class="quality-row" id="qualityRow" hidden>
-                                    <span class="quality-label"><i class="fas fa-sliders-h"></i> 清晰度</span>
-                                    <div class="chip-group" id="qualityGroup"></div>
-                                </div>
-                            </div>
                             <div class="control-actions">
                                 <button class="chip" type="button" id="restartBtn" disabled><i class="fas fa-undo"></i> 从头播放</button>
                                 <label class="remember-option"><input id="rememberProgressInput" type="checkbox" checked><span>记住播放进度</span></label>
                             </div>
-                            <p class="status" id="playerStatus">准备就绪</p>
                         </div>
                     </div>
                 </div>
@@ -563,11 +573,31 @@
                 <div class="reader-footer" id="chromeBottomBar">
                     <span id="readerProgress">第 1 集 / 共 1 集</span>
                     <span id="bookInfo"></span>
-                    <span id="pageIndicator"></span>
+                    <span id="playerStatus">准备就绪</span>
                 </div>
             </section>
         </div>
     </div>
+
+    <aside class="panel panel-right" id="settingsPanel">
+        <h2>播放设置</h2>
+        <div class="panel-section">
+            <p class="setting-label">播放速度</p>
+            <div class="speed-row">
+                <button class="chip" type="button" data-speed="1">1.0x</button>
+                <button class="chip" type="button" data-speed="1.25">1.25x</button>
+                <button class="chip" type="button" data-speed="1.5">1.5x</button>
+                <button class="chip" type="button" data-speed="2">2.0x</button>
+            </div>
+        </div>
+        <div class="panel-section">
+            <p class="setting-label">清晰度</p>
+            <div class="quality-row" id="qualityRow" hidden>
+                <div class="chip-group" id="qualityGroup"></div>
+            </div>
+            <p class="setting-hint" id="qualityEmptyHint">当前剧集暂无可选清晰度</p>
+        </div>
+    </aside>
 
     <aside class="panel panel-right" id="catalogPanel">
         <h2>剧集目录</h2>
@@ -619,17 +649,34 @@
         const episodeListEl = document.getElementById("episodeList");
         const readerProgressEl = document.getElementById("readerProgress");
         const bookInfoEl = document.getElementById("bookInfo");
-        const pageIndicatorEl = document.getElementById("pageIndicator");
         const qualityRow = document.getElementById("qualityRow");
         const qualityGroup = document.getElementById("qualityGroup");
+        const qualityEmptyHint = document.getElementById("qualityEmptyHint");
         const restartBtn = document.getElementById("restartBtn");
         const rememberProgressInput = document.getElementById("rememberProgressInput");
         const prevBtn = document.getElementById("prevBtn");
         const nextBtn = document.getElementById("nextBtn");
+
+        // 竖屏短剧必须按真实宽高比撑满可用舞台：单独用 max-width/max-height
+        // 会让 1080x1920 的源被压成宽扁比例，object-fit 只填充内部而不改元素。
+        const stageEl = video.closest(".stage");
+        function fitVideoToStage() {
+            if (!video.videoWidth || !video.videoHeight || !stageEl) return;
+            const maxW = stageEl.clientWidth;
+            const maxH = stageEl.clientHeight;
+            if (maxW <= 0 || maxH <= 0) return;
+            const ratio = video.videoWidth / video.videoHeight;
+            const width = Math.min(maxW, maxH * ratio);
+            video.style.width = `${Math.floor(width)}px`;
+            video.style.height = `${Math.floor(width / ratio)}px`;
+        }
+        window.addEventListener("resize", fitVideoToStage);
         const themeToggle = document.getElementById("themeToggle");
         const catalogToggle = document.getElementById("catalogToggle");
+        const settingsToggle = document.getElementById("settingsToggle");
         const overlay = document.getElementById("overlay");
         const catalogPanel = document.getElementById("catalogPanel");
+        const settingsPanel = document.getElementById("settingsPanel");
         const videoSurface = document.getElementById("videoSurface");
         const chromeTopbar = document.getElementById("chromeTopbar");
         const chromeBottomBar = document.getElementById("chromeBottomBar");
@@ -691,24 +738,32 @@
             playerStatusEl.textContent = text;
         }
 
-        function closeCatalog() {
+        function closePanels() {
             catalogPanel.classList.remove("is-open");
+            settingsPanel.classList.remove("is-open");
             overlay.classList.remove("is-open");
             scheduleChromeHide();
         }
 
-        function openCatalog() {
+        function togglePanel(panelId) {
             showChrome();
-            const shouldOpen = !catalogPanel.classList.contains("is-open");
-            closeCatalog();
+            const panel = document.getElementById(panelId);
+            if (!panel) return;
+            const shouldOpen = !panel.classList.contains("is-open");
+            closePanels();
             if (!shouldOpen) return;
-            catalogPanel.classList.add("is-open");
+            panel.classList.add("is-open");
             overlay.classList.add("is-open");
-            requestAnimationFrame(() => {
-                const active = episodeListEl.querySelector(".toc-item.active");
-                if (active) active.scrollIntoView({ block: "center", behavior: "smooth" });
-            });
+            if (panelId === "catalogPanel") {
+                requestAnimationFrame(() => {
+                    const active = episodeListEl.querySelector(".toc-item.active");
+                    if (active) active.scrollIntoView({ block: "center", behavior: "smooth" });
+                });
+            }
         }
+
+        function closeCatalog() { closePanels(); }
+        function openCatalog() { togglePanel("catalogPanel"); }
 
         const fetchJSON = (url) => window.TomatoReader.fetchJSON(url);
 
@@ -817,9 +872,12 @@
             qualityGroup.replaceChildren();
             if (!usable.length) {
                 qualityRow.hidden = true;
+                if (qualityEmptyHint) qualityEmptyHint.hidden = false;
                 currentQuality = "";
+                fitVideoToStage();
                 return;
             }
+            if (qualityEmptyHint) qualityEmptyHint.hidden = true;
             // The tier the backend actually served wins over the remembered
             // one: it is the tier this file was fetched with.
             const served = data.quality || "";
@@ -843,6 +901,7 @@
                 qualityGroup.appendChild(button);
             });
             qualityRow.hidden = false;
+            fitVideoToStage();
         }
 
         async function loadEpisode(autoPlay = false) {
@@ -868,7 +927,6 @@
                 : `第 ${currentIndex + 1} 集`;
             readerProgressEl.textContent = `第 ${currentIndex + 1} 集 / 共 ${episodes.length} 集`;
             renderFooterInfo();
-            pageIndicatorEl.textContent = "";
             setStatus("正在加载视频...");
             appStorage.setItem(LAST_KEY, itemId);
             updateURL();
@@ -885,14 +943,13 @@
                     throw new Error(`未获取到视频地址${detail ? `：${detail}` : "（上游未返回原因）"}`);
                 }
                 renderQualityOptions(payload.data);
-                video.classList.remove("is-portrait");
                 const saved = Number(appStorage.getItem(progressKey(current.id)) || "0");
                 metadataHandler = () => {
                     if (generation !== episodeGeneration) return;
                     metadataHandler = null;
                     activeItemId = current.id;
                     restartBtn.disabled = false;
-                    video.classList.toggle("is-portrait", video.videoHeight > video.videoWidth);
+                    fitVideoToStage();
                     if (rememberProgress && saved > 0 && saved < video.duration) video.currentTime = saved;
                     renderSpeed();
                     if (autoPlay) video.play().catch(() => {
@@ -934,7 +991,8 @@
 
         prevBtn.addEventListener("click", () => goToIndex(currentIndex - 1, true));
         nextBtn.addEventListener("click", () => goToIndex(currentIndex + 1, true));
-        catalogToggle.addEventListener("click", openCatalog);
+        catalogToggle.addEventListener("click", () => togglePanel("catalogPanel"));
+        settingsToggle.addEventListener("click", () => togglePanel("settingsPanel"));
         themeToggle.addEventListener("click", () => {
             showChrome();
             currentTheme = document.body.classList.contains("dark") ? "light" : "dark";
@@ -1028,7 +1086,7 @@
 
         document.addEventListener("keydown", event => {
             if (event.key === "Escape") {
-                closeCatalog();
+                closePanels();
                 scheduleChromeHide(300);
                 return;
             }
