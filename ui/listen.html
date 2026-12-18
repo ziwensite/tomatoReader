@@ -770,6 +770,18 @@
             playerStatusEl.textContent = text;
         }
 
+        // Left/right keys nudge playback instead of switching chapters; the
+        // top-bar arrows remain the way to move between chapters.
+        function seekBy(seconds) {
+            if (!Number.isFinite(audio.duration) || audio.readyState < HTMLMediaElement.HAVE_METADATA) return;
+            const target = Math.min(Math.max(audio.currentTime + seconds, 0), audio.duration);
+            audio.currentTime = target;
+            syncScriptToTime(target);
+            saveProgress();
+            setStatus(`${seconds > 0 ? "快进" : "后退"} ${Math.abs(seconds)} 秒`);
+            showChrome();
+        }
+
         // ------------------------------------------------------- 语音合成兜底
         //
         // 上游的听书播放接口有时只回带时间戳的朗读脚本（speech_text）而没有音频
@@ -1476,8 +1488,8 @@
                 scheduleChromeHide(300);
                 return;
             }
-            if (event.key === "ArrowLeft") goToIndex(currentIndex - 1);
-            if (event.key === "ArrowRight") goToIndex(currentIndex + 1);
+            if (event.key === "ArrowLeft") { event.preventDefault(); seekBy(-5); }
+            if (event.key === "ArrowRight") { event.preventDefault(); seekBy(5); }
             if (event.key === " ") {
                 event.preventDefault();
                 playBtn.click();

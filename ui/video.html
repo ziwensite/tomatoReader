@@ -707,6 +707,17 @@
             playerStatusEl.textContent = text;
         }
 
+        // Left/right keys nudge playback instead of switching episodes; the
+        // top-bar arrows remain the way to move between episodes.
+        function seekBy(seconds) {
+            if (!Number.isFinite(video.duration) || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+            const target = Math.min(Math.max(video.currentTime + seconds, 0), video.duration);
+            video.currentTime = target;
+            saveProgress();
+            setStatus(`${seconds > 0 ? "快进" : "后退"} ${Math.abs(seconds)} 秒`);
+            showChrome();
+        }
+
         function closePanels() {
             catalogPanel.classList.remove("is-open");
             settingsPanel.classList.remove("is-open");
@@ -1050,8 +1061,8 @@
                 return;
             }
             if (event.target && ["INPUT", "SELECT"].includes(event.target.tagName)) return;
-            if (event.key === "ArrowLeft") goToIndex(currentIndex - 1, true);
-            if (event.key === "ArrowRight") goToIndex(currentIndex + 1, true);
+            if (event.key === "ArrowLeft") { event.preventDefault(); seekBy(-5); }
+            if (event.key === "ArrowRight") { event.preventDefault(); seekBy(5); }
         });
 
         // Clicking the empty area around the video toggles the controls, the
