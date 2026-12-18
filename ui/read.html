@@ -2413,10 +2413,6 @@
             if (name === "fontScale" || name === "lineHeight") {
                 reapplyReaderSettings();
             }
-            if (name === "sidebarCollapsed") {
-                invalidatePageCache();
-                schedulePagination("keep");
-            }
         });
         cleanupLegacyReaderCaches();
         applyTheme();

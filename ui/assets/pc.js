@@ -49,7 +49,6 @@
         { href: "/index.html", icon: "fa-compass", label: "发现", page: "home" },
         { href: "/search.html", icon: "fa-magnifying-glass", label: "搜索", page: "search" },
         { href: "/library.html", icon: "fa-book-bookmark", label: "书架", page: "library" },
-        { href: "/settings.html", icon: "fa-gear", label: "设置", page: "settings" },
     ];
 
     const TAB_NAMES = {
@@ -307,7 +306,6 @@
                 speed: 1,
                 autoplayNext: true,
                 theme: "light",
-                sidebarCollapsed: null,
             },
             readJSON(PREFS_KEY, {})
         ),
@@ -425,49 +423,17 @@
         themeButton.innerHTML = `<i class="fa-solid fa-${dark ? "sun" : "moon"}"></i>`;
     }
 
-    function applySidebarState() {
-        const immersive = document.body.dataset.pcChrome === "immersive";
-        const saved = prefs.get("sidebarCollapsed");
-        const collapsed = saved === true || (saved == null && immersive);
-        document.body.dataset.pcSidebar = collapsed ? "collapsed" : "expanded";
-        const toggle = document.getElementById("pc-side-toggle");
-        if (toggle) {
-            toggle.title = collapsed ? "展开侧栏" : "收起侧栏";
-            toggle.innerHTML = `<i class="fa-solid fa-${collapsed ? "angles-right" : "angles-left"}"></i>` +
-                `<span class="pc-nav-label">${collapsed ? "展开" : "收起"}</span>`;
-        }
-    }
-
-    function toggleSidebar() {
-        const collapsed = document.body.dataset.pcSidebar !== "collapsed";
-        prefs.set("sidebarCollapsed", collapsed);
-        applySidebarState();
-    }
-
-    function buildSidebar(info) {
-        const nav = el("nav");
+    function buildTopNav(info) {
+        const nav = el("nav", "pc-top-nav");
         NAV.forEach((item) => {
-            const link = el("a", "pc-nav-item");
+            const link = el("a", "pc-top-nav-item");
             link.href = item.href;
-            link.innerHTML = `<i class="fa-solid ${item.icon}"></i><span class="pc-nav-label">${item.label}</span>`;
+            link.title = item.label;
+            link.innerHTML = `<i class="fa-solid ${item.icon}"></i><span>${item.label}</span>`;
             if (item.page === info.key) link.classList.add("active");
             nav.appendChild(link);
         });
-
-        const aside = el("aside");
-        aside.id = "pc-sidebar";
-        // No logo/wordmark here: the window title and each page's own heading
-        // already identify the app. A second brand block in the rail only eats
-        // vertical space above the navigation.
-        const toggle = el("button", "pc-nav-item pc-side-toggle");
-        toggle.id = "pc-side-toggle";
-        toggle.type = "button";
-        toggle.title = "收起侧栏";
-        toggle.addEventListener("click", toggleSidebar);
-        aside.appendChild(toggle);
-        aside.appendChild(nav);
-        aside.appendChild(el("div", "pc-nav-spacer"));
-        return aside;
+        return nav;
     }
 
     function buildTopbar(info) {
@@ -569,16 +535,21 @@
         themeButton = themeBtn;
         paintThemeButton();
 
-        const title = el("div");
-        title.id = "pc-title";
-        title.textContent = info.title;
+        const settingsBtn = el("button", "pc-icon-btn", '<i class="fa-solid fa-gear"></i>');
+        settingsBtn.type = "button";
+        settingsBtn.title = "设置 (Ctrl+,)";
+        settingsBtn.setAttribute("aria-label", "设置");
+        settingsBtn.addEventListener("click", () => {
+            window.location.href = "/settings.html";
+        });
 
         const bar = el("header");
         bar.id = "pc-topbar";
         bar.appendChild(back);
-        bar.appendChild(title);
+        bar.appendChild(buildTopNav(info));
         bar.appendChild(search);
         bar.appendChild(themeBtn);
+        bar.appendChild(settingsBtn);
         return bar;
     }
 
@@ -594,20 +565,27 @@
         const legacy = document.querySelector(".topbar");
         if (legacy && !immersive) legacy.style.display = "none";
 
-        document.body.prepend(buildSidebar(info));
-        applySidebarState();
-
         // Immersive pages already own their own top bar, docked at the top of
         // the window. A second bar stacked on top of it (this one sat at
         // z-index 55 over their z-index 20) hid the very controls - reader
         // settings, chapter list, theme - that the bar exists to offer.
-        if (!immersive) document.body.prepend(buildTopbar(info));
-        else wireImmersiveChrome();
+        if (!immersive) {
+            const bar = buildTopbar(info);
+            document.body.prepend(bar);
+            // 顶栏内容先按完整文字排版；只有真的放不下时才收成图标。
+            const updateCompact = () => {
+                bar.classList.remove("pc-topbar-compact");
+                if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add("pc-topbar-compact");
+            };
+            updateCompact();
+            window.addEventListener("resize", updateCompact);
+            window.addEventListener("load", updateCompact);
+        } else wireImmersiveChrome();
     }
 
     /** Immersive pages hide their own bar on idle; reveal it when the pointer
-     *  returns to the top edge. The sidebar itself is now manual (see
-     *  applySidebarState), so this only drives the page's own chrome. */
+     *  returns to the top edge. They have no shell chrome, so this only drives
+     *  the page's own bar. */
     function wireImmersiveChrome() {
         let queued = false;
         let lastY = 0;

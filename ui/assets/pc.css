@@ -5,20 +5,17 @@
  * WebView: this file turns them into a windowed application.
  *
  * Three ideas drive the overrides:
- *   - a persistent sidebar, because a desktop window has room for chrome and
- *     re-navigating loses the user's place;
+ *   - a compact top bar with navigation, search and theme in one fixed place;
  *   - width-driven grids, because a 1280px window and a 2560px window should
  *     both fill their space instead of sitting in a 1320px column;
  *   - a calmer reading surface for the immersive pages (novel, audio, drama,
- *     manga), where the sidebar collapses and the top bar auto-hides.
+ *     manga), where the shell chrome is absent and the page's own bar hides.
  *
  * Colour comes from the variables each page already defines, with `--accent`
  * aliased to `--primary` for the two pages that use the older name.
  */
 
 :root {
-    --pc-sidebar: 176px;
-    --pc-sidebar-min: 40px;
     --pc-topbar: 44px;
     --pc-radius: 9px;
     --pc-gap: 18px;
@@ -70,29 +67,7 @@ body.dark {
 /* ---------------------------------------------------------------- shell -- */
 
 body[data-pc-shell] {
-    padding-left: var(--pc-sidebar);
     padding-top: var(--pc-topbar);
-}
-
-/* Manual sidebar collapse: one attribute drives the rail, the content gutter
- * and the top bar offset together, so nothing jumps sideways. */
-body[data-pc-shell][data-pc-sidebar="collapsed"] {
-    padding-left: var(--pc-sidebar-min);
-}
-
-body[data-pc-shell][data-pc-sidebar="collapsed"] #pc-sidebar {
-    width: var(--pc-sidebar-min);
-    padding: 14px 6px;
-}
-
-body[data-pc-shell][data-pc-sidebar="collapsed"] #pc-sidebar .pc-nav-label,
-body[data-pc-shell][data-pc-sidebar="collapsed"] #pc-side-foot {
-    display: none;
-}
-
-body[data-pc-shell][data-pc-sidebar="collapsed"] #pc-sidebar .pc-nav-item {
-    justify-content: center;
-    padding: 10px 0;
 }
 
 /* Cross-page navigation reloads the document. A short fade-in of the content
@@ -110,149 +85,44 @@ body[data-pc-shell] .wrap {
     body[data-pc-shell] .wrap { animation: none; }
 }
 
-/* Immersive pages own the full window: no desktop bar is stacked over theirs,
-   so the content reserves only the icon rail. */
+/* Immersive pages own the whole window: no shell bar, no gutter. */
 body[data-pc-chrome="immersive"] {
-    padding-left: var(--pc-sidebar);
     padding-top: 0;
 }
 
-body[data-pc-chrome="immersive"][data-pc-sidebar="collapsed"] {
-    padding-left: var(--pc-sidebar-min);
-}
-
-/* The immersive pages are pure reading/media surfaces: no rail at all, so the
- * content can centre itself on the full window width. Immersive pages default
- * to a collapsed sidebar; that rule carries two attributes, so it would
- * otherwise win here and leave a gutter for a sidebar that is display:none.
- *
- * The text reader and the three media surfaces (audio, comic, drama) share
- * this contract: the page owns the whole viewport. */
-body[data-pc-page="read"][data-pc-chrome="immersive"],
-body[data-pc-page="listen"][data-pc-chrome="immersive"],
-body[data-pc-page="comic"][data-pc-chrome="immersive"],
-body[data-pc-page="video"][data-pc-chrome="immersive"] {
-    padding-left: 0;
-}
-
-body[data-pc-page="read"] #pc-sidebar,
-body[data-pc-page="listen"] #pc-sidebar,
-body[data-pc-page="comic"] #pc-sidebar,
-body[data-pc-page="video"] #pc-sidebar {
-    display: none;
-}
-
-#pc-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: var(--pc-sidebar);
-    z-index: 60;
+.pc-top-nav {
     display: flex;
-    flex-direction: column;
+    align-items: center;
     gap: 4px;
-    padding: 14px 10px;
-    background: var(--card);
-    backdrop-filter: blur(18px);
-    transition: width 0.2s ease, transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.2s ease;
+    flex: 0 0 auto;
 }
 
-/* Immersive pages keep the same manual rail as every other page: the
- * [data-pc-sidebar="collapsed"] rules above control width and labels. */
-
-#pc-brand {
-    display: flex;
+.pc-top-nav-item {
+    display: inline-flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 8px 14px;
-    font-weight: 700;
-    font-size: 16px;
-    letter-spacing: 0.2px;
-    color: var(--text);
-    overflow: hidden;
-}
-
-#pc-brand img {
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-    flex: none;
-}
-
-#pc-brand-text {
-    white-space: nowrap;
-}
-
-.pc-nav-item {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    height: 40px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 10px;
-    background: transparent;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
     color: var(--sub);
-    font: inherit;
-    font-size: 14px;
-    text-align: left;
+    font-size: 13px;
     text-decoration: none;
-    cursor: pointer;
-    position: relative;
     white-space: nowrap;
-    overflow: hidden;
 }
 
-.pc-nav-item i {
-    width: 18px;
-    flex: none;
-    text-align: center;
-    font-size: 15px;
+.pc-top-nav-item i {
+    font-size: 14px;
 }
 
-.pc-nav-item:hover {
+.pc-top-nav-item:hover {
     background: var(--pc-hover);
     color: var(--text);
 }
 
-.pc-nav-item.active {
+.pc-top-nav-item.active {
     background: var(--pc-active);
     color: var(--accent);
     font-weight: 600;
-}
-
-.pc-nav-item.active::before {
-    content: "";
-    position: absolute;
-    left: -10px;
-    top: 9px;
-    bottom: 9px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--accent);
-}
-
-.pc-nav-spacer {
-    flex: 1;
-}
-
-.pc-side-toggle {
-    flex: 0 0 auto;
-    margin-bottom: 10px;
-}
-
-body[data-pc-shell][data-pc-sidebar="collapsed"] .pc-side-toggle {
-    justify-content: center;
-    padding: 10px 0;
-}
-
-#pc-side-foot {
-    font-size: 12px;
-    color: var(--sub);
-    padding: 8px 12px 2px;
-    border-top: 1px solid var(--line);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /* --------------------------------------------------------------- topbar -- */
@@ -265,17 +135,11 @@ body[data-pc-shell][data-pc-sidebar="collapsed"] .pc-side-toggle {
     display: flex;
     align-items: center;
     gap: 12px;
-    /* The sidebar (z-index 60) occupies the left var(--pc-sidebar) and would
-     * cover the back button/title if the bar started at x=0. Begin after it. */
-    padding: 0 20px 0 calc(var(--pc-sidebar) + 24px);
-    transition: transform 0.22s ease, opacity 0.22s ease, padding-left 0.2s ease;
+    padding: 0 20px;
+    transition: transform 0.22s ease, opacity 0.22s ease;
     background: var(--card);
     border-bottom: 1px solid var(--line);
     backdrop-filter: blur(18px);
-}
-
-body[data-pc-shell][data-pc-sidebar="collapsed"] #pc-topbar {
-    padding-left: calc(var(--pc-sidebar-min) + 24px);
 }
 
 body[data-pc-chrome="immersive"][data-pc-chrome-bar="hidden"] #pc-topbar {
@@ -284,22 +148,15 @@ body[data-pc-chrome="immersive"][data-pc-chrome-bar="hidden"] #pc-topbar {
     pointer-events: none;
 }
 
-#pc-title {
-    font-size: 15px;
-    font-weight: 650;
-    color: var(--text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
 #pc-search {
     position: relative;
     margin-left: auto;
     display: flex;
     align-items: center;
     gap: 8px;
+    flex: 0 0 auto;
     width: min(420px, 38vw);
+    min-width: 200px;
     height: 34px;
     padding: 0 12px;
     border: 1px solid var(--line);
@@ -667,11 +524,20 @@ body[data-pc-shell] .title {
  * would shadow the root value and silently break the sliders. The desktop
  * font-scale preference is applied by pc.js straight to --reader-font-size. */
 
-@media (max-width: 900px) {
-    :root {
-        --pc-sidebar: 120px;
-    }
+/* Set by the shell only when the full labels do not fit (see mount()). */
+#pc-topbar.pc-topbar-compact .pc-top-nav-item span {
+    display: none;
+}
 
+#pc-topbar.pc-topbar-compact .pc-top-nav-item {
+    padding: 0 8px;
+}
+
+#pc-topbar.pc-topbar-compact #pc-search {
+    min-width: 150px;
+}
+
+@media (max-width: 900px) {
     body[data-pc-shell] .wrap {
         padding: 14px 12px 40px;
     }

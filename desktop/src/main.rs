@@ -98,7 +98,7 @@ fn main() {
                 ),
             )
             .title("番茄阅读器")
-            .min_inner_size(760.0, 560.0)
+            .min_inner_size(560.0, 480.0)
             .resizable(true);
             if let Some((width, height)) = saved_size {
                 window_builder = window_builder.inner_size(width, height);
@@ -136,7 +136,7 @@ fn load_window_size(path: &Path) -> Option<(f64, f64)> {
     let state: serde_json::Value = serde_json::from_str(&contents).ok()?;
     let width = state.get("width")?.as_f64()?;
     let height = state.get("height")?.as_f64()?;
-    (width >= 760.0 && height >= 560.0).then_some((width, height))
+    (width >= 560.0 && height >= 480.0).then_some((width, height))
 }
 
 fn save_window_size(window: &tauri::WebviewWindow, path: &Path) -> Result<(), String> {

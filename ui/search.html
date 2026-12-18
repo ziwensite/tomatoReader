@@ -360,9 +360,14 @@
             modeGroup.innerHTML = '<span>模式</span>' + tabs.map(tab => `<button class="chip ${tab === state.tab ? "active" : ""}" data-tab="${tab}" type="button">${tab}</button>`).join("");
             modeGroup.querySelectorAll("[data-tab]").forEach(button => {
                 button.addEventListener("click", () => {
+                    if (state.tab === button.dataset.tab) return;
                     state.tab = button.dataset.tab;
                     renderModeChips();
-                    resetResults();
+                    // 切换分类沿用当前关键词直接出结果，不必再点一次搜索。
+                    const query = state.query || queryInput.value.trim();
+                    // 链接识别不是分类搜索，切分类时不要因此跳走。
+                    if (query && !/^https?:\/\//i.test(query)) runSearch(false, query);
+                    else resetResults();
                 });
             });
         }
@@ -523,11 +528,11 @@
             }
         }
 
-        async function runSearch(append) {
+        async function runSearch(append, queryOverride) {
             if (append && (state.loading || !state.hasMore)) return;
             if (!append) {
                 resetResults();
-                state.query = queryInput.value.trim();
+                state.query = queryOverride ?? queryInput.value.trim();
             }
             const query = state.query;
             if (!query) {
