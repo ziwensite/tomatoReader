@@ -305,6 +305,17 @@
             min-width: 100px;
         }
 
+        /* 讲书来源下拉与播放按钮同行同高（AI 音色 + 真人讲书）。 */
+        .controls .source-select {
+            min-height: 34px;
+            padding: 0 12px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: var(--card-soft);
+            color: var(--text);
+            font-size: 13.5px;
+        }
+
         .panel {
             position: fixed;
             top: 0;
@@ -563,6 +574,7 @@
                         <div class="reader-actions">
                             <button class="icon-btn" type="button" id="prevBtn" aria-label="上一章" title="上一章"><i class="fas fa-chevron-left"></i></button>
                             <button class="icon-btn" type="button" id="nextBtn" aria-label="下一章" title="下一章"><i class="fas fa-chevron-right"></i></button>
+                            <button class="icon-btn" type="button" id="textJumpBtn" aria-label="阅读原文" title="阅读原文"><i class="fas fa-book-open"></i></button>
                             <button class="icon-btn" type="button" id="catalogToggle" aria-label="目录"><i class="fas fa-list-ul"></i></button>
                             <button class="icon-btn" type="button" id="settingsToggle" data-pc-settings aria-label="设置"><i class="fas fa-sliders-h"></i></button>
                             <button class="icon-btn" type="button" id="favoriteBtn" aria-label="加入收藏" title="加入收藏"><i class="fas fa-star"></i></button>
@@ -575,6 +587,7 @@
                         <img class="cover" id="bookCover" alt="封面">
                         <audio id="audioPlayer" controls preload="none"></audio>
                         <div class="controls">
+                            <select id="sourceSelect" class="source-select" hidden></select>
                             <!-- Chapter navigation lives in the top bar (the
                                  chevron pair), so the stage keeps only the
                                  playback controls. -->
@@ -612,10 +625,6 @@
 
     <aside class="panel panel-right" id="settingsPanel">
         <h2>播放设置</h2>
-        <div class="panel-section setting">
-            <label for="toneSelect">音色</label>
-            <select id="toneSelect"><option value="1">默认音色</option></select>
-        </div>
         <div class="panel-section">
             <p class="muted" style="margin:0 0 10px">播放速度</p>
             <div class="speed-group" id="speedGroup">
@@ -655,13 +664,19 @@
         let activeItemId = "";
         let metadataHandler = null;
         let pendingAutoplay = false;
+        // 讲书来源："" = AI 朗读（正文书自身）；非空 = 真人讲书关联书的 book_id。
+        let narrationBookId = "";
+        let textChapters = []; // 正文章节，供「阅读原文」按序映射
+        let toneList = []; // AI 音色 id 列表
+        let toneNames = {}; // tone_id → 中文名（待与手机版核对后补充）
+        let narrationEditions = []; // 真人讲书关联版 [{bookId,label,chapters}]
 
         const audio = document.getElementById("audioPlayer");
         const playBtn = document.getElementById("playBtn");
         const restartBtn = document.getElementById("restartBtn");
         const prevBtn = document.getElementById("prevBtn");
         const nextBtn = document.getElementById("nextBtn");
-        const toneSelect = document.getElementById("toneSelect");
+        const sourceSelect = document.getElementById("sourceSelect");
         const autoNextInput = document.getElementById("autoNextInput");
         const rememberInput = document.getElementById("rememberInput");
         const chapterListEl = document.getElementById("chapterList");
@@ -686,7 +701,7 @@
             () => ({
                 source: source || "番茄",
                 id: bookId,
-                tab: "听书",
+                tab: "小说",
                 title: bookTitle,
             })
         );
@@ -996,11 +1011,11 @@
         // 有声书的真人音频实际由 playinfo 接口返回（video_model/mget 对这类
         // 书只回 4004）。core 在 local=1 模式下把加密流下载、解密成本站可播的
         // /src/... URL，明文流直接透传。
-        async function fetchChapterAudio(itemId, requestedToneId) {
-            if (!bookId) return "";
+        async function fetchChapterAudio(srcBookId, itemId, requestedToneId) {
+            if (!srcBookId) return "";
             let payload;
             try {
-                const response = await fetch(`/api/v1/audio/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(itemId)}?tone_id=${encodeURIComponent(requestedToneId)}&local=1`, { cache: "no-store" });
+                const response = await fetch(`/api/v1/audio/books/${encodeURIComponent(srcBookId)}/chapters/${encodeURIComponent(itemId)}?tone_id=${encodeURIComponent(requestedToneId)}&local=1`, { cache: "no-store" });
                 payload = JSON.parse(await response.text());
                 if (!response.ok || (payload?.code ?? 0) !== 0) return "";
             } catch (_) {
@@ -1099,23 +1114,20 @@
                 refreshFavoriteButton?.();
                 const tones = String(book.tones || "").split(",").map(v => v.trim()).filter(Boolean);
                 if (tones.length) {
+                    toneList = tones;
                     // 手机版对音色显示中文名；上游接口未暴露该映射，先以真实
-                    // tone_id 展示（不再用误导性的下拉序号）。核对到可靠映射后
-                    // 只需补充 TONE_NAMES。
+                    // tone_id 展示。核对到可靠映射后只需补充 TONE_NAMES。
                     const TONE_NAMES = {};
-                    toneSelect.replaceChildren(...tones.map(value => {
-                        const option = document.createElement("option");
-                        option.value = value;
-                        option.textContent = TONE_NAMES[value] || `音色 ${value}`;
-                        return option;
-                    }));
-                    const toneChanged = !tones.includes(toneId);
-                    if (toneChanged) toneId = tones[0];
-                    toneSelect.value = toneId;
-                    if (toneChanged && chapterGeneration) {
+                    toneNames = TONE_NAMES;
+                    if (!tones.includes(toneId)) toneId = tones[0];
+                    rebuildSourceOptions();
+                    if (chapterGeneration) {
                         await loadChapter(!audio.paused || (!activeItemId && pendingAutoplay));
                     }
                 }
+                // 真人讲书版是关联的独立音频书（related_audio_bookids），有则
+                // 与 AI 音色并列进同一个来源下拉；无则保持纯 AI 朗读。
+                loadNarrationEditions();
             } catch (_) {
                 bookTitle = "";
                 bookInfoEl.textContent = `${source || "本地"} · 听书`;
@@ -1123,13 +1135,87 @@
             }
         }
 
+        // 目录两种形状：正文书是 chapterListWithVolume（分卷二维数组），
+        // 真人讲书关联书是 item_data_list（平铺章节）。
+        function parseChapters(payload) {
+            const d = payload?.data || {};
+            const withVolume = d.data?.chapterListWithVolume;
+            if (Array.isArray(withVolume)) {
+                return withVolume.flat().map(item => ({
+                    id: String(item.itemId || ""),
+                    title: item.title || "未命名章节"
+                })).filter(item => item.id);
+            }
+            if (Array.isArray(d.item_data_list)) {
+                return d.item_data_list.map(item => ({
+                    id: String(item.item_id || item.itemId || ""),
+                    title: item.title || "未命名章节"
+                })).filter(item => item.id);
+            }
+            return [];
+        }
+
+        async function fetchChapters(bookIdArg) {
+            const payload = await fetchJSON(`/api/directory?book_id=${encodeURIComponent(bookIdArg)}&source=${encodeURIComponent(source)}&cmd=2`);
+            return parseChapters(payload);
+        }
+
+        // 来源下拉统一承载 AI 音色与真人讲书；value 用 `ai:<tone>` 与关联书
+        // book_id 两种形式区分。
+        function rebuildSourceOptions() {
+            const previous = sourceSelect.value
+                || (narrationBookId ? narrationBookId : `ai:${toneId}`);
+            sourceSelect.replaceChildren(
+                ...toneList.map(tone => new Option(`AI 朗读：${toneNames[tone] || `音色 ${tone}`}`, `ai:${tone}`)),
+                ...narrationEditions.map(edition => new Option(edition.label, edition.bookId))
+            );
+            sourceSelect.value = previous;
+            if (sourceSelect.selectedIndex < 0) sourceSelect.selectedIndex = 0;
+            if (toneList.length || narrationEditions.length) sourceSelect.hidden = false;
+        }
+
+        async function loadNarrationEditions() {
+            try {
+                // audio detail 返回上游 code:0 形状，fetchJSON 会当作失败，
+                // 这里用直接 fetch 解析。
+                const res = await fetch(`/api/v1/audio/books/${encodeURIComponent(bookId)}?tone_id=0`, { cache: "no-store" });
+                const detail = JSON.parse(await res.text());
+                const raw = detail?.data?.related_audio_bookids;
+                // 关联 ID 数组是裸数字（超出 JS 安全整数），JSON.parse 会丢精度，
+                // 必须按字符串提取。
+                const ids = typeof raw === "string"
+                    ? (raw.match(/\d{10,}/g) || [])
+                    : (Array.isArray(raw) ? raw.map(String) : []);
+                if (!ids.length) return;
+                const editions = [];
+                for (const id of ids.slice(0, 5)) {
+                    const rel = String(id);
+                    try {
+                        const r = await fetch(`/api/v1/audio/books/${encodeURIComponent(rel)}?tone_id=0`, { cache: "no-store" });
+                        const d = JSON.parse(await r.text());
+                        const info = d?.data || {};
+                        const author = String(info.author || "");
+                        const host = author.match(/主播[：:]\s*([^（）()]+)/);
+                        const label = host
+                            ? `真人讲书：${host[1].trim()}`
+                            : `真人讲书：${String(info.book_name || rel).slice(0, 20)}`;
+                        editions.push({ bookId: rel, label, chapters: null });
+                    } catch (_) {
+                        // 单个关联书详情失败不影响其它来源。
+                    }
+                }
+                if (!editions.length) return;
+                narrationEditions = editions;
+                rebuildSourceOptions();
+            } catch (_) {
+                // 无音频详情或无关联版时保持纯 AI 朗读，不打扰用户。
+            }
+        }
+
         async function loadDirectory() {
-            const payload = await fetchJSON(`/api/directory?book_id=${encodeURIComponent(bookId)}&source=${encodeURIComponent(source)}&cmd=2`);
-            chapters = (payload.data?.data?.chapterListWithVolume || []).flat().map(item => ({
-                id: String(item.itemId || ""),
-                title: item.title || "未命名章节"
-            })).filter(item => item.id);
-            if (!chapters.length) throw new Error("当前作品没有可播放章节");
+            textChapters = await fetchChapters(bookId);
+            if (!textChapters.length) throw new Error("当前作品没有可播放章节");
+            chapters = textChapters;
             const last = appStorage.getItem(LAST_KEY);
             const targetId = itemId || last || chapters[0].id;
             currentIndex = chapters.findIndex(item => item.id === targetId);
@@ -1180,14 +1266,22 @@
             renderList();
 
             try {
-                const payload = await fetchJSON(`/api/content?item_id=${encodeURIComponent(current.id)}&tab=${encodeURIComponent("听书")}&tone_id=${encodeURIComponent(requestedToneId)}&source=${encodeURIComponent(source)}`);
-                if (generation !== chapterGeneration) return;
-                // The timed script drives the reading area in both cases: it is
-                // what the reader follows, no matter who produces the voice.
-                const segments = parseSpeechText(payload.data?.speech_text);
-                const url = payload.data?.audio_url
-                    || await fetchChapterAudio(current.id, requestedToneId)
-                    || await fetchPlaybackURL(current.id, requestedToneId);
+                const srcBookId = narrationBookId || bookId;
+                const requestedTone = narrationBookId ? "0" : requestedToneId;
+                // 真人讲书没有逐句对齐脚本（那是 AI 朗读的 TTS 脚本），直接播音频。
+                let segments = [];
+                let upstreamUrl = "";
+                if (!narrationBookId) {
+                    const payload = await fetchJSON(`/api/content?item_id=${encodeURIComponent(current.id)}&tab=${encodeURIComponent("听书")}&tone_id=${encodeURIComponent(requestedToneId)}&source=${encodeURIComponent(source)}`);
+                    if (generation !== chapterGeneration) return;
+                    // The timed script drives the reading area in both cases: it is
+                    // what the reader follows, no matter who produces the voice.
+                    segments = parseSpeechText(payload.data?.speech_text);
+                    upstreamUrl = payload.data?.audio_url || "";
+                }
+                const url = upstreamUrl
+                    || await fetchChapterAudio(srcBookId, current.id, requestedTone)
+                    || (narrationBookId ? "" : await fetchPlaybackURL(current.id, requestedToneId));
                 // A fallback request can finish after another chapter was selected.
                 // See .agents/notes/implemented/bug-fix/2026-09-16-cross-review-boundaries.md.
                 if (generation !== chapterGeneration) return;
@@ -1295,9 +1389,37 @@
             appStorage.setItem(SPEED_KEY, button.dataset.speed);
             renderSpeed();
         });
-        toneSelect.addEventListener("change", async event => {
-            toneId = event.target.value;
-            await loadChapter(true);
+        sourceSelect.addEventListener("change", async event => {
+            const value = event.target.value;
+            const targetHuman = value.startsWith("ai:") ? "" : value;
+            const targetTone = value.startsWith("ai:") ? value.slice(3) : "0";
+            if (targetHuman === narrationBookId && targetTone === toneId) return;
+            saveProgress();
+            const fromIndex = currentIndex;
+            narrationBookId = targetHuman;
+            toneId = targetTone;
+            try {
+                if (narrationBookId) {
+                    const edition = narrationEditions.find(item => item.bookId === narrationBookId);
+                    if (!edition.chapters) edition.chapters = await fetchChapters(narrationBookId);
+                    if (!edition.chapters.length) throw new Error("真人讲书目录为空");
+                    chapters = edition.chapters;
+                } else {
+                    chapters = textChapters;
+                }
+                // 真人版与正文按序号对应；越界时停在最后一章。
+                currentIndex = Math.min(fromIndex, chapters.length - 1);
+                itemId = chapters[currentIndex].id;
+                renderList();
+                await loadChapter(true);
+            } catch (error) {
+                setStatus(error.message || "切换讲书来源失败");
+            }
+        });
+        document.getElementById("textJumpBtn").addEventListener("click", () => {
+            const target = textChapters[currentIndex] || textChapters[0];
+            if (!target) return;
+            window.location.href = `/read.html?source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(bookId)}&item_id=${encodeURIComponent(target.id)}`;
         });
 
         autoNextInput.checked = autoNext;

@@ -310,6 +310,7 @@
 
                 <div class="actions">
                     <button class="action-btn primary" id="startBtn" type="button" disabled>开始阅读</button>
+                    <button class="action-btn secondary" id="listenBtn" type="button" hidden><i class="fa-solid fa-headphones"></i> 听书</button>
                     <button class="action-btn secondary" id="exportBookBtn" type="button" aria-label="导出电子书" title="导出 TXT / EPUB / HTML / Markdown">
                         <i class="fa-solid fa-file-export"></i> 导出电子书
                     </button>
@@ -412,12 +413,18 @@
         let chapterData = [];
         let currentPage = 1;
         const startBtn = document.getElementById("startBtn");
+        const listenBtn = document.getElementById("listenBtn");
         function paintStart() {
             if (!startBtn) return;
             const ready = chapterData.length > 0;
             startBtn.disabled = !ready;
             startBtn.style.opacity = ready ? "" : "0.5";
             startBtn.style.cursor = ready ? "" : "not-allowed";
+            if (listenBtn) {
+                listenBtn.hidden = tab !== "小说" && tab !== "听书";
+                listenBtn.disabled = !ready;
+                listenBtn.style.opacity = ready ? "" : "0.5";
+            }
 
             const base = START_LABELS[tab] || "开始阅读";
             const resume = ready && window.TomatoReader && TomatoReader.shelf.historyList()
@@ -440,6 +447,18 @@
                 openChapter(itemId);
             });
             paintStart();
+        }
+        if (listenBtn) {
+            listenBtn.addEventListener("click", () => {
+                if (!chapterData.length) return;
+                let itemId = chapterData[0].id;
+                // 听书按小说登记书架，续听位置与「继续阅读」共用同一条记录。
+                const previous = window.TomatoReader?.shelf.historyList()
+                    .find((entry) => entry.id === bookId && entry.tab === "小说" && entry.chapter);
+                const found = previous && chapterData.find((chapter) => chapter.id === previous.chapter);
+                if (found) itemId = found.id;
+                window.location.href = `/listen.html?source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(bookId)}&item_id=${encodeURIComponent(itemId)}&tab=${encodeURIComponent("听书")}&tone_id=1`;
+            });
         }
 
         const chapterMemoryCache = new Map();

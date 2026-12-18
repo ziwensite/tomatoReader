@@ -156,6 +156,28 @@
             writeJSON(SHELF_KEY, store);
         },
 
+        // 听书已从独立分类降为小说的一项功能：把旧版以「听书」分类保存的
+        // 历史与收藏并入同一本书的「小说」条目，保留较新的访问时间。
+        mergeListenTab() {
+            const store = this.all();
+            if (store.listenTabMergedV2) return;
+            for (const bucket of [store.history, store.favorites]) {
+                for (const [key, entry] of Object.entries(bucket)) {
+                    if (entry.tab !== "听书") continue;
+                    const novelKey = `${entry.source || ""}:小说:${entry.id || ""}`;
+                    const known = bucket[novelKey];
+                    bucket[novelKey] = !known
+                        ? Object.assign({}, entry, { key: novelKey, tab: "小说" })
+                        : (entry.at || 0) > (known.at || 0)
+                            ? Object.assign({}, known, entry, { key: novelKey, tab: "小说" })
+                            : known;
+                    delete bucket[key];
+                }
+            }
+            store.listenTabMergedV2 = true;
+            writeJSON(SHELF_KEY, store);
+        },
+
         isFavorite(entry) {
             return Boolean(this.all().favorites[this.key(entry)]);
         },
@@ -690,10 +712,13 @@
             : page.key === "comic" ? "漫画"
                 : page.key === "video" ? "短剧"
                     : "小说";
+        const tab = params.get("tab");
         shelf.touch({
             source: params.get("source") || "番茄",
             id: params.get("book_id") || id,
-            tab: params.get("tab") || defaultTab,
+            // 听书是小说的一项功能，不再作为书架分类；播放URL里的 tab=听书
+            // 仍保留给播放器路由使用，但书架归属统一记为小说。
+            tab: tab === "听书" ? "小说" : (tab || defaultTab),
             chapter: params.get("item_id") || undefined,
         });
     }
@@ -706,6 +731,7 @@
         applyPrefs();
         mount(info);
         wireShortcuts();
+        shelf.mergeListenTab();
         autoTrack();
 
         // A `?q=` deep link (the top bar search, or Ctrl+K from a reader) runs

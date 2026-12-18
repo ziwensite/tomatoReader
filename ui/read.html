@@ -823,6 +823,9 @@
                                     <button type="button" data-format="md">Markdown</button>
                                 </div>
                             </div>
+                            <button class="icon-btn" type="button" id="listenJumpBtn" aria-label="听书" title="听书（AI 朗读 / 真人讲书）" hidden>
+                                <i class="fas fa-headphones"></i>
+                            </button>
                             <button class="icon-btn" type="button" onclick="togglePanel('tocPanel')" aria-label="目录">
                                 <i class="fas fa-list-ul"></i>
                             </button>
@@ -2286,6 +2289,16 @@
         }
         if (nextChapterBtn) {
             nextChapterBtn.addEventListener("click", () => goToIndex(currentIndex + 1));
+        }
+
+        // 从阅读直达听书：把当前章节带到语音界面（AI 朗读 / 真人讲书）。
+        const listenJumpBtn = document.getElementById("listenJumpBtn");
+        if (listenJumpBtn && bookId) {
+            listenJumpBtn.hidden = false;
+            listenJumpBtn.addEventListener("click", () => {
+                const current = typeof itemId === "string" ? itemId : "";
+                window.location.href = `/listen.html?source=${encodeURIComponent(source)}&book_id=${encodeURIComponent(bookId)}&item_id=${encodeURIComponent(current)}&tab=${encodeURIComponent("听书")}&tone_id=1`;
+            });
         }
 
         const importBookBtn = document.getElementById("importBookBtn");

@@ -183,7 +183,6 @@
                 <button type="button" data-tab="小说">小说</button>
                 <button type="button" data-tab="漫画">漫画</button>
                 <button type="button" data-tab="短剧">短剧</button>
-                <button type="button" data-tab="听书">听书</button>
             </div>
             <div class="head-tools">
                 <button type="button" class="icon-btn" id="importBtn" title="导入电子书" aria-label="导入电子书">
@@ -381,7 +380,7 @@
                 const empty = document.createElement("div");
                 empty.className = "pc-empty";
                 empty.textContent = view === "recent"
-                    ? "最近还没有打开过内容。打开小说、漫画、短剧或听书后，这里会按最近打开时间排列。"
+                    ? "最近还没有打开过内容。打开小说、漫画或短剧后，这里会按最近打开时间排列。"
                     : `还没有收藏的${view}。在最近页或作品详情页点击收藏即可。`;
                 listEl.appendChild(empty);
                 return;
