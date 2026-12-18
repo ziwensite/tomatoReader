@@ -272,7 +272,9 @@ pub fn mime_for(path: &Path) -> &'static str {
         "eot" => "application/vnd.ms-fontobject",
         "mp4" => "video/mp4",
         "m4s" => "video/iso.segment",
+        "m4a" => "audio/mp4",
         "mp3" => "audio/mpeg",
+        "aac" => "audio/aac",
         _ => "application/octet-stream",
     }
 }

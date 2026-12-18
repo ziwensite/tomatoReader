@@ -219,7 +219,16 @@ fn handle_video<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult
         }
 
         let served_quality = selected_quality_name(&variants, &video_url, &content_key);
-        match download_and_save(ctx, &video_id, &video_url, &content_key, &served_quality).await {
+        match download_and_save_media(
+            ctx,
+            &video_id,
+            &video_url,
+            &content_key,
+            &served_quality,
+            ".mp4",
+        )
+        .await
+        {
             Ok(local_path) => {
                 let main_url = local_path.clone();
                 Ok(json!({
@@ -552,7 +561,7 @@ fn extract_shortplay_video_model_source(model: &Map<String, Value>) -> VideoSour
 /// Shared by the best-stream selector and the multi-variant listing so both
 /// apply the same URL decryption and per-variant spade key derivation.
 /// `key_seed` is the model-level decoded seed bytes shared by every variant.
-fn decrypt_variant_entry(
+pub(crate) fn decrypt_variant_entry(
     info: &Map<String, Value>,
     key_seed: Option<&[u8]>,
 ) -> Option<(String, Vec<u8>)> {
@@ -565,6 +574,7 @@ fn decrypt_variant_entry(
     if raw_url.is_empty() {
         raw_url = info
             .get("backup_url_1")
+            .or_else(|| info.get("backup_url"))
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
@@ -1040,7 +1050,7 @@ fn scan_i64(s: &str) -> i64 {
     }
 }
 
-fn audio_b64_decode(s: &str) -> Result<Vec<u8>, base64::DecodeError> {
+pub(crate) fn audio_b64_decode(s: &str) -> Result<Vec<u8>, base64::DecodeError> {
     let trimmed = s.trim();
     let pad = (4 - trimmed.len() % 4) % 4;
     let mut padded = trimmed.to_string();
@@ -1485,17 +1495,26 @@ async fn stream_download_to_file_with_cap(
             Err(e) => return Err(format!("download video: {e}")),
         }
     }
+    // A 200 with an empty body happens when a CDN node drops the transfer
+    // gracefully; treat it as a failure so callers can retry the backup URL
+    // instead of caching a silent zero-byte file.
+    if total == 0 {
+        return Err("download video: empty body".to_string());
+    }
     file.flush().await.map_err(|e| e.to_string())?;
     Ok(total)
 }
 
-/// Downloads the MP4, saves it to src/, and returns the served path.
-async fn download_and_save(
+/// Downloads one media file, saves it to src/, and returns the served path.
+/// Shared by the video and audio paths: both need the same bounded streaming
+/// download, CENC decrypt pass and cache pruning.
+pub(crate) async fn download_and_save_media(
     ctx: &Ctx,
-    video_id: &str,
-    video_url: &str,
+    cache_id: &str,
+    media_url: &str,
     content_key: &[u8],
-    quality: &str,
+    variant: &str,
+    default_ext: &str,
 ) -> Result<String, String> {
     let _guard = VIDEO_CACHE_LOCK.lock().await;
 
@@ -1506,36 +1525,39 @@ async fn download_and_save(
     };
     std::fs::create_dir_all(&src_dir).map_err(|e| e.to_string())?;
 
-    let mut ext = ".mp4".to_string();
-    if let Some(idx) = video_url.rfind('.') {
+    let mut ext = default_ext.to_string();
+    if let Some(idx) = media_url.rfind('.') {
         if idx > 0 {
-            let candidate = video_url[idx..].to_lowercase();
-            if candidate.len() <= 5
-                && (candidate == ".mp4" || candidate == ".m4s" || candidate == ".ts")
+            let candidate = media_url[idx..].to_lowercase();
+            if candidate.len() <= 6
+                && matches!(
+                    candidate.as_str(),
+                    ".mp4" | ".m4s" | ".ts" | ".m4a" | ".mp3" | ".aac"
+                )
             {
                 ext = candidate;
             }
         }
     }
 
-    // Different tiers are different files: the default pick and an explicit
-    // 480P request must not share one cache entry, or switching quality would
-    // keep serving the previous tier.
-    let tier = quality
+    // Different tiers/tones are different files: the default pick and an
+    // explicit 480P request must not share one cache entry, or switching
+    // quality would keep serving the previous tier.
+    let tier = variant
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect::<String>();
     let filename = if tier.is_empty() {
-        format!("{video_id}{ext}")
+        format!("{cache_id}{ext}")
     } else {
-        format!("{video_id}_{tier}{ext}")
+        format!("{cache_id}_{tier}{ext}")
     };
     let fp = Path::new(&src_dir).join(&filename);
 
     if let Ok(info) = std::fs::metadata(&fp) {
         if info.len() > 0 {
             if !content_key.is_empty() {
-                if let Err(err) = decrypt_cached_video_if_needed(&fp, content_key) {
+                if let Err(err) = decrypt_cached_media_if_needed(&fp, content_key) {
                     let _ = std::fs::remove_file(&fp);
                     return Err(err);
                 }
@@ -1557,7 +1579,7 @@ async fn download_and_save(
         // apply the mock-origin rewrite here; without it the download
         // would go to the real upstream instead of the mock server and
         // the codec-gate download tests would never see the request.
-        let download_url = ctx.up.effective_url(video_url);
+        let download_url = ctx.up.effective_url(media_url);
         if let Err(err) =
             stream_download_to_file(&download_url, UA_WINDOWS_BROWSER, &part_path).await
         {
@@ -1568,7 +1590,7 @@ async fn download_and_save(
         // No TLS provider installed in this process (unit-test embedding
         // without the upstream transport): fall back to the shared
         // whole-body download instead of failing outright.
-        let data = unsigned_get(ctx, video_url, UA_WINDOWS_BROWSER)
+        let data = unsigned_get(ctx, media_url, UA_WINDOWS_BROWSER)
             .await
             .ok_or_else(|| "download video: request failed".to_string())?;
         if data.len() as u64 > MAX_VIDEO_DOWNLOAD_BYTES {
@@ -1581,7 +1603,7 @@ async fn download_and_save(
     }
 
     if !content_key.is_empty() {
-        if let Err(err) = decrypt_cached_video_if_needed(&part_path, content_key) {
+        if let Err(err) = decrypt_cached_media_if_needed(&part_path, content_key) {
             let _ = std::fs::remove_file(&part_path);
             return Err(err);
         }
@@ -1666,13 +1688,13 @@ fn prune_src_cache_with_budget(src_dir: &str, keep: &Path, max_bytes: i64) {
     }
 }
 
-fn decrypt_cached_video_if_needed(fp: &Path, content_key: &[u8]) -> Result<(), String> {
+pub(crate) fn decrypt_cached_media_if_needed(fp: &Path, content_key: &[u8]) -> Result<(), String> {
     // Bound the read: a cached file above the per-file cap is rejected
     // instead of being slurped into memory.
     let meta = std::fs::metadata(fp).map_err(|e| e.to_string())?;
     if meta.len() > MAX_VIDEO_DOWNLOAD_BYTES {
         return Err(format!(
-            "cached video {} bytes exceeds cap {MAX_VIDEO_DOWNLOAD_BYTES}",
+            "cached media {} bytes exceeds cap {MAX_VIDEO_DOWNLOAD_BYTES}",
             meta.len()
         ));
     }
@@ -1768,7 +1790,7 @@ fn box_children_start(typ: &[u8; 4], off: usize, header: usize) -> Option<usize>
         }
         b"stsd" => Some(off + header + 8),
         b"encv" | b"avc1" | b"hvc1" | b"hev1" => Some(off + header + 78),
-        b"enca" | b"mp4a" => Some(off + header + 28),
+        b"enca" | b"mp4a" | b"opus" => Some(off + header + 28),
         _ => None,
     }
 }
@@ -1907,6 +1929,26 @@ fn encrypted_video_entry_target(data: &[u8], b: Mp4Box) -> &'static [u8; 4] {
     b"hvc1"
 }
 
+/// Picks the clear audio sample entry for a decrypted `enca` box. AAC tracks
+/// carry an `esds` config; Opus tracks (used by several audiobook tones) keep
+/// their `dOps` config and must become the `opus` entry — Chromium's MP4
+/// demuxer rejects a bare `mp4a` entry without `esds` as "no supported
+/// streams", which made those tones unplayable even after decryption.
+fn encrypted_audio_entry_target(data: &[u8], b: Mp4Box) -> &'static [u8; 4] {
+    let Some(child_start) = box_children_start(&b.typ, b.off, b.header) else {
+        return b"mp4a";
+    };
+    for child in iter_boxes(data, child_start, b.off + b.size) {
+        if child.typ == *b"dOps" {
+            return b"opus";
+        }
+        if child.typ == *b"esds" {
+            return b"mp4a";
+        }
+    }
+    b"mp4a"
+}
+
 fn rewrite_encrypted_sample_entries(data: &mut [u8], boxes: &HashMap<[u8; 4], Vec<Mp4Box>>) {
     for typ in [*b"encv", *b"enca"] {
         let Some(list) = boxes.get(&typ) else {
@@ -1914,12 +1956,13 @@ fn rewrite_encrypted_sample_entries(data: &mut [u8], boxes: &HashMap<[u8; 4], Ve
         };
         for b in list {
             // Choose the clear sample entry from the actual codec config box:
-            // avcC -> avc1, hvcC/hevC -> hvc1. Rewriting every `encv` to hvc1
-            // makes H.264 CENC streams undecodable after decryption.
+            // avcC -> avc1, hvcC/hevC -> hvc1, dOps -> opus, esds -> mp4a.
+            // Rewriting every `encv` to hvc1 makes H.264 CENC streams
+            // undecodable after decryption.
             let replacement: &[u8; 4] = if typ == *b"encv" {
                 encrypted_video_entry_target(data, *b)
             } else {
-                b"mp4a"
+                encrypted_audio_entry_target(data, *b)
             };
             if b.off + 8 <= data.len() {
                 data[b.off + 4..b.off + 8].copy_from_slice(replacement);
@@ -2626,7 +2669,7 @@ mod cenc_sample_fixture {
         let path = dir.join("sample.mp4");
         std::fs::write(&path, b64(c, "full_sample_b64")).expect("write fixture");
 
-        decrypt_cached_video_if_needed(&path, &key).expect("first pass");
+        decrypt_cached_media_if_needed(&path, &key).expect("first pass");
         let once = std::fs::read(&path).expect("read once");
         let region = &once[c["full_mdat_offset"].as_u64().unwrap() as usize..];
         assert_eq!(
@@ -2637,7 +2680,7 @@ mod cenc_sample_fixture {
         assert!(!mp4_needs_cenc_decrypt(&once), "encv must be rewritten");
 
         // Second pass: no encrypted sample entry left, so nothing is touched.
-        decrypt_cached_video_if_needed(&path, &key).expect("second pass");
+        decrypt_cached_media_if_needed(&path, &key).expect("second pass");
         let twice = std::fs::read(&path).expect("read twice");
         assert_eq!(once, twice, "the second pass must be a no-op");
         let _ = std::fs::remove_dir_all(&dir);

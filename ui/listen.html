@@ -602,7 +602,7 @@
         </div>
     </div>
 
-    <aside class="panel panel-left" id="catalogPanel">
+    <aside class="panel panel-right" id="catalogPanel">
         <h2>章节目录</h2>
         <p class="muted" id="catalogMeta">正在加载章节...</p>
         <div class="panel-section">
@@ -993,11 +993,44 @@
             return payload;
         }
 
+        // 有声书的真人音频实际由 playinfo 接口返回（video_model/mget 对这类
+        // 书只回 4004）。core 在 local=1 模式下把加密流下载、解密成本站可播的
+        // /src/... URL，明文流直接透传。
+        async function fetchChapterAudio(itemId, requestedToneId) {
+            if (!bookId) return "";
+            let payload;
+            try {
+                const response = await fetch(`/api/v1/audio/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(itemId)}?tone_id=${encodeURIComponent(requestedToneId)}&local=1`, { cache: "no-store" });
+                payload = JSON.parse(await response.text());
+                if (!response.ok || (payload?.code ?? 0) !== 0) return "";
+            } catch (_) {
+                return "";
+            }
+            const rows = Array.isArray(payload?.data) ? payload.data : [];
+            const row = rows.find(entry => String(entry?.item_id || "") === String(itemId));
+            if (!row) return "";
+            const localURL = typeof row.playable_url === "string" ? row.playable_url.trim() : "";
+            if (localURL) return localURL;
+            let model = row.video_model;
+            if (typeof model === "string") {
+                try { model = JSON.parse(model); } catch (_) { return ""; }
+            }
+            if (!model || model.media_type !== "audio") return "";
+            const streams = model.video_list;
+            if (!Array.isArray(streams)) return "";
+            for (const stream of streams) {
+                if (stream?.encrypt_info?.encrypt === true) continue;
+                const url = stream?.main_url || stream?.backup_url;
+                if (url) return url;
+            }
+            return "";
+        }
+
         async function fetchPlaybackURL(itemId, requestedToneId) {
             if (!bookId) return "";
             let payload;
             try {
-                const response = await fetch(`/api/v1/audio/play?book_id=${encodeURIComponent(bookId)}&item_ids=${encodeURIComponent(itemId)}&tone_id=${encodeURIComponent(requestedToneId)}`, { cache: "no-store" });
+                const response = await fetch(`/api/v1/audio/play?book_id=${encodeURIComponent(bookId)}&item_ids=${encodeURIComponent(itemId)}&tone_id=${encodeURIComponent(requestedToneId)}&local=1`, { cache: "no-store" });
                 payload = JSON.parse(await response.text());
                 if (!response.ok) return "";
             } catch (_) {
@@ -1009,6 +1042,10 @@
             // Note: .agents/notes/implemented/bug-fix/2026-09-17-persistent-data-and-web-cancellation.md
             const row = rows.find(entry => String(entry?.item_id || "") === String(itemId));
             if (!row || (row.item_status != null && row.item_status !== 0)) return "";
+            // core 在 local=1 模式下会把加密流下载、解密成本站可播的
+            // /src/... URL；明文流则直接透传。这里优先采用该结果。
+            const localURL = typeof row.playable_url === "string" ? row.playable_url.trim() : "";
+            if (localURL) return localURL;
             let model = row.video_model;
             if (typeof model === "string") {
                 try { model = JSON.parse(model); } catch (_) { return ""; }
@@ -1062,10 +1099,14 @@
                 refreshFavoriteButton?.();
                 const tones = String(book.tones || "").split(",").map(v => v.trim()).filter(Boolean);
                 if (tones.length) {
-                    toneSelect.replaceChildren(...tones.map((value, index) => {
+                    // 手机版对音色显示中文名；上游接口未暴露该映射，先以真实
+                    // tone_id 展示（不再用误导性的下拉序号）。核对到可靠映射后
+                    // 只需补充 TONE_NAMES。
+                    const TONE_NAMES = {};
+                    toneSelect.replaceChildren(...tones.map(value => {
                         const option = document.createElement("option");
                         option.value = value;
-                        option.textContent = `音色 ${index + 1}`;
+                        option.textContent = TONE_NAMES[value] || `音色 ${value}`;
                         return option;
                     }));
                     const toneChanged = !tones.includes(toneId);
@@ -1144,7 +1185,9 @@
                 // The timed script drives the reading area in both cases: it is
                 // what the reader follows, no matter who produces the voice.
                 const segments = parseSpeechText(payload.data?.speech_text);
-                const url = payload.data?.audio_url || await fetchPlaybackURL(current.id, requestedToneId);
+                const url = payload.data?.audio_url
+                    || await fetchChapterAudio(current.id, requestedToneId)
+                    || await fetchPlaybackURL(current.id, requestedToneId);
                 // A fallback request can finish after another chapter was selected.
                 // See .agents/notes/implemented/bug-fix/2026-09-16-cross-review-boundaries.md.
                 if (generation !== chapterGeneration) return;

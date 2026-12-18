@@ -72,8 +72,26 @@ Windows 上需要 `SeCreateSymbolicLinkPrivilege`（开发者模式）。未开�
 
 - **漫画频道推荐只有 1 部。** 上游该 tab 返回的 cell 只含一条，非前端问题。
 - **短剧详情首次加载 25–40 秒。** 冷启动时设备池注册所致；热态同一接口 174–474ms。
-- **`/api/v1/audio/play` 的 `invalid aid` 属于核心侧上游契约漂移**，安卓端同样受影响。
-  要修需要改 `core/src/endpoints/audio.rs` 的请求参数，本轮未动核心。
+- **真人音频已打通，取流走 playinfo 而非 video_model/mget。** 2026-12-17 实测确认：
+  `video_model/mget/v1` 对真人有声书一律返回业务码 `4004`（含 `aid` 与签名修正后的真实请求），
+  真正的音频来源是 `/reading/reader/audio/playinfo/`（本地路由 `/api/v1/audio/books/{book}/chapters/{item}`）。
+  该接口对有声书返回嵌套 `video_model`（`media_type:"audio"`），加密流为 `cenc-aes-ctr`，
+  core 的 `patch_playinfo_keys` 会派生并写入 `key_hex`；`tone_id` 必须取书籍详情的 `tones` 列表
+  （无效值报 `101019 NO_THIS_TONE`）。`local=1` 时加密流被下载、解密并缓存为 `/src/...m4a`
+  （实测解密产物 28318229 字节与上游 `video_meta.size` 一致，文件头为合法 `ftypM4A`）。
+  听书页优先播放该本地 URL，其次 `video_model/mget`（部分内容仍走它），无流时回退 TTS。
+  上游与 CDN 各有一类瞬时失败，均已加韧性处理：playinfo 对有效签名请求偶发返回空 body，
+  core 自动重试（最多 3 次、递增间隔）；音频 CDN 偶发中途断流或回 200 空体，下载按流内
+  `main_url → backup_url` 逐候选重试，零字节下载视为失败。2026-12-17 复测样本书全部 7 个
+  音色（含此前失败的 1/4/74）均成功缓存解密为 `/src/...m4a` 并可播放。
+  **Opus 音色修复**：部分音色的流是 Opus-in-MP4，旧逻辑把加密采样入口一律重写为 `mp4a`，
+  而 Chromium 解复用器不认无 `esds` 的裸 `mp4a`（报 `DEMUXER_ERROR_NO_SUPPORTED_STREAMS`），
+  导致这些音色解密后仍不能播。现按子盒识别真实编码：`dOps` → `opus` 入口，`esds` → `mp4a`。
+  缓存前缀升为 `audio2_` 使旧坏缓存重新生成。实测 tone 1/74（Opus）与 4（AAC）全部正常播放。
+  听书页音色下拉改用真实 tone_id 展示（旧序号标签与 id 不对应，曾导致用户报错音色号）；
+  手机版中文名未在上游接口与公开资料中找到权威映射，`listen.html` 预留 `TONE_NAMES`
+  映射表，核对到可靠名称后补一行即可启用。
+  听书页章节目录面板改从右侧弹出（与播放设置面板同侧）。
 - **设备池明文存储。** PC 版未接入 DPAPI，核心日志提示
   `saving device pool unencrypted: no pool key provisioned`。
 

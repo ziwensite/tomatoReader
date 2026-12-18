@@ -478,3 +478,251 @@ async fn empty_single_chapter_body_falls_back_to_export_full_chain() {
     assert_eq!(request_body["item_ids"][0], "ITEM-1");
     upstream.shutdown();
 }
+
+// --- Human narration: local playback rewriting -----------------------------
+
+const AUDIO_SPADE_A: &str = "l7wZ+1azG8pUsS7NVIcYzWKCGvlWhCrVV5sa1lWsK+NnqC+2tg==";
+
+fn audio_play_payload(model: Value) -> Value {
+    json!({
+        "code": 0,
+        "message": "success",
+        "data": {
+            "video_model_datas": [{
+                "item_id": "ITEM-1",
+                "item_status": 0,
+                "video_model": model.to_string()
+            }]
+        }
+    })
+}
+
+#[tokio::test]
+async fn audio_play_local_rewrites_encrypted_stream_to_cached_source() {
+    let model = json!({
+        "media_type": "audio",
+        "video_duration": 12,
+        "video_list": [{
+            "main_url": "https://cdn.invalid/voice.m4a",
+            "encrypt_info": {
+                "encrypt": true,
+                "encryption_method": "cenc-aes-ctr",
+                "spade_a": AUDIO_SPADE_A
+            }
+        }]
+    });
+    let payload = audio_play_payload(model);
+    let upstream = MockUpstream::start(move |req| {
+        if req.path.ends_with("/voice.m4a") {
+            return MockReply {
+                status: 200,
+                headers: Vec::new(),
+                body: b"audio fixture".to_vec(),
+            };
+        }
+        MockReply::json(payload.clone())
+    })
+    .await;
+    let dir = TempDir::new("audio-local");
+    let server = server_with(&dir, &upstream.origin).await;
+
+    let (status, body) = json_body(
+        dispatch(
+            &server,
+            &api_get(
+                "/api/v1/audio/play",
+                "book_id=BOOK-1&item_ids=ITEM-1&tone_id=1&local=1",
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let row = &body["video_info"]["data"]["video_model_datas"][0];
+    let url = row["playable_url"]
+        .as_str()
+        .expect("encrypted stream must get a local URL");
+    assert_eq!(url, "/src/audio2_BOOK_1_ITEM_1_1.m4a");
+    assert_eq!(row["playable_source"], "local");
+    assert_eq!(
+        std::fs::read(dir.join("src/audio2_BOOK_1_ITEM_1_1.m4a")).unwrap(),
+        b"audio fixture"
+    );
+    assert!(
+        upstream
+            .requests()
+            .iter()
+            .any(|r| r.path.ends_with("/voice.m4a")),
+        "the encrypted media URL must be downloaded once"
+    );
+    upstream.shutdown();
+}
+
+#[tokio::test]
+async fn audio_play_local_passes_plain_stream_through_without_download() {
+    let model = json!({
+        "media_type": "audio",
+        "video_list": [{"main_url": "https://cdn.invalid/plain.m4a"}]
+    });
+    let payload = audio_play_payload(model);
+    let upstream = MockUpstream::start(move |_| MockReply::json(payload.clone())).await;
+    let dir = TempDir::new("audio-plain");
+    let server = server_with(&dir, &upstream.origin).await;
+
+    let (status, body) = json_body(
+        dispatch(
+            &server,
+            &api_get(
+                "/api/v1/audio/play",
+                "book_id=BOOK-1&item_ids=ITEM-1&tone_id=1&local=1",
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let row = &body["video_info"]["data"]["video_model_datas"][0];
+    assert_eq!(row["playable_url"], "https://cdn.invalid/plain.m4a");
+    assert_eq!(row["playable_source"], "upstream");
+    assert!(
+        upstream
+            .requests()
+            .iter()
+            .all(|r| !r.path.ends_with("/plain.m4a")),
+        "plain streams need no local cache pass"
+    );
+    assert!(body["video_info"]["local_playback_error"].is_null());
+    upstream.shutdown();
+}
+
+#[tokio::test]
+async fn audio_chapter_info_local_rewrites_encrypted_stream_to_cached_source() {
+    // Human-audio books answer on the playinfo endpoint with the chapter rows
+    // directly in data[]; video_model/mget returns 4004 for them.
+    let model = json!({
+        "media_type": "audio",
+        "video_duration": 12,
+        "video_list": [{
+            "main_url": "https://cdn.invalid/human.m4a",
+            "encrypt_info": {
+                "encrypt": true,
+                "encryption_method": "cenc-aes-ctr",
+                "spade_a": AUDIO_SPADE_A
+            }
+        }]
+    });
+    let payload = json!({
+        "code": 0,
+        "message": "SUCCESS",
+        "data": [{
+            "item_id": "ITEM-1",
+            "video_model": model.to_string()
+        }]
+    });
+    let upstream = MockUpstream::start(move |req| {
+        if req.path.ends_with("/human.m4a") {
+            return MockReply {
+                status: 200,
+                headers: Vec::new(),
+                body: b"human audio".to_vec(),
+            };
+        }
+        MockReply::json(payload.clone())
+    })
+    .await;
+    let dir = TempDir::new("audio-playinfo-local");
+    let server = server_with(&dir, &upstream.origin).await;
+
+    let (status, body) = json_body(
+        dispatch(
+            &server,
+            &api_get(
+                "/api/v1/audio/books/BOOK-1/chapters/ITEM-1",
+                "tone_id=5&local=1",
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let row = &body["data"][0];
+    let url = row["playable_url"]
+        .as_str()
+        .expect("encrypted playinfo stream must get a local URL");
+    assert_eq!(url, "/src/audio2_BOOK_1_ITEM_1_5.m4a");
+    assert_eq!(row["playable_source"], "local");
+    assert_eq!(
+        std::fs::read(dir.join("src/audio2_BOOK_1_ITEM_1_5.m4a")).unwrap(),
+        b"human audio"
+    );
+    assert!(body["local_playback_error"].is_null());
+    upstream.shutdown();
+}
+
+#[tokio::test]
+async fn audio_chapter_info_local_falls_back_to_backup_url_when_main_fails() {
+    // The audio CDN occasionally aborts transfers mid-body; the local rewrite
+    // must walk the stream's backup URLs before reporting failure.
+    let model = json!({
+        "media_type": "audio",
+        "video_list": [{
+            "main_url": "https://cdn.invalid/broken.m4a",
+            "backup_url": "https://cdn.invalid/mirror.m4a",
+            "encrypt_info": {
+                "encrypt": true,
+                "encryption_method": "cenc-aes-ctr",
+                "spade_a": AUDIO_SPADE_A
+            }
+        }]
+    });
+    let payload = json!({
+        "code": 0,
+        "message": "SUCCESS",
+        "data": [{
+            "item_id": "ITEM-1",
+            "video_model": model.to_string()
+        }]
+    });
+    let upstream = MockUpstream::start(move |req| {
+        if req.path.ends_with("/broken.m4a") {
+            return MockReply {
+                status: 200,
+                headers: Vec::new(),
+                body: Vec::new(),
+            };
+        }
+        if req.path.ends_with("/mirror.m4a") {
+            return MockReply {
+                status: 200,
+                headers: Vec::new(),
+                body: b"mirror audio".to_vec(),
+            };
+        }
+        MockReply::json(payload.clone())
+    })
+    .await;
+    let dir = TempDir::new("audio-backup-fallback");
+    let server = server_with(&dir, &upstream.origin).await;
+
+    let (status, body) = json_body(
+        dispatch(
+            &server,
+            &api_get(
+                "/api/v1/audio/books/BOOK-1/chapters/ITEM-1",
+                "tone_id=5&local=1",
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let row = &body["data"][0];
+    assert_eq!(row["playable_url"], "/src/audio2_BOOK_1_ITEM_1_5.m4a");
+    assert_eq!(row["playable_source"], "local");
+    assert_eq!(
+        std::fs::read(dir.join("src/audio2_BOOK_1_ITEM_1_5.m4a")).unwrap(),
+        b"mirror audio"
+    );
+    assert!(body["local_playback_error"].is_null());
+    upstream.shutdown();
+}
